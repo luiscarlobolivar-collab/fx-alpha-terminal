@@ -1,0 +1,1904 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FX Alpha Terminal — Inteligencia Forex &amp; Práctica</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <!-- React & ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <!-- Babel para compilar JSX en el navegador -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #131314;
+      color: #e3e3e3;
+      margin: 0;
+      padding: 0;
+    }
+    /* Scrollbar limpio tipo terminal oscuro */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #131314;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2c2d30;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3e4044;
+    }
+  </style>
+</head>
+<body class="bg-[#131314] text-[#e3e3e3] antialiased selection:bg-emerald-500/30">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useMemo } = React;
+
+    // ============================================================================
+    // COMPONENTE DE ICONOS LUCIDE COMPATIBLE CON UN SOLO ARCHIVO HTML
+    // ============================================================================
+    const Icon = ({ name, className = 'w-4 h-4' }) => {
+      const spanRef = useRef(null);
+      useEffect(() => {
+        if (!spanRef.current || !window.lucide) return;
+        spanRef.current.innerHTML = `<i data-lucide="${name}"></i>`;
+        window.lucide.createIcons({
+          root: spanRef.current,
+          attrs: { class: className }
+        });
+      }, [name, className]);
+      return <span ref={spanRef} className="inline-flex items-center justify-center shrink-0" />;
+    };
+
+    // ============================================================================
+    // CONFIGURACIÓN Y DATOS INICIALES (100% EN ESPAÑOL)
+    // ============================================================================
+    const PAIRS_CONFIG = [
+      {
+        id: 'GBPJPY',
+        label: 'GBP/JPY',
+        tvSymbol: 'OANDA:GBPJPY',
+        pipValuePerLot: 6.5,
+        baseName: 'Libra Esterlina / Yen Japonés',
+        currencies: ['GBP', 'JPY'],
+        peakSessions: ['Tokio', 'Londres', 'Nueva York']
+      },
+      {
+        id: 'GBPAUD',
+        label: 'GBP/AUD',
+        tvSymbol: 'OANDA:GBPAUD',
+        pipValuePerLot: 6.6,
+        baseName: 'Libra Esterlina / Dólar Australiano',
+        currencies: ['GBP', 'AUD'],
+        peakSessions: ['Sídney', 'Londres', 'Nueva York']
+      },
+      {
+        id: 'AUDJPY',
+        label: 'AUD/JPY',
+        tvSymbol: 'OANDA:AUDJPY',
+        pipValuePerLot: 6.5,
+        baseName: 'Dólar Australiano / Yen Japonés',
+        currencies: ['AUD', 'JPY'],
+        peakSessions: ['Sídney', 'Tokio', 'Nueva York']
+      },
+      {
+        id: 'AUDCHF',
+        label: 'AUD/CHF',
+        tvSymbol: 'OANDA:AUDCHF',
+        pipValuePerLot: 11.2,
+        baseName: 'Dólar Australiano / Franco Suizo',
+        currencies: ['AUD', 'CHF'],
+        peakSessions: ['Sídney', 'Londres', 'Nueva York']
+      }
+    ];
+
+    const SESSION_META = {
+      Sídney: {
+        hours: '22:00 – 07:00 UTC',
+        desc: 'Alta actividad en cruces con AUD (AUD/JPY, AUD/CHF, GBP/AUD) por datos de Australia y Asia-Pacífico.'
+      },
+      Tokio: {
+        hours: '00:00 – 09:00 UTC',
+        desc: 'Liquidez institucional sobre el Yen Japonés (GBP/JPY y AUD/JPY). Atención a flujos del BoJ.'
+      },
+      Londres: {
+        hours: '07:00 – 16:00 UTC',
+        desc: 'Máximo volumen europeo para Libra Esterlina y Franco Suizo (GBP/JPY, GBP/AUD, AUD/CHF).'
+      },
+      'Nueva York': {
+        hours: '12:00 – 21:00 UTC',
+        desc: 'Datos macro de EE. UU. (USD) dictan el sentimiento global Risk-On/Risk-Off en los 4 pares.'
+      }
+    };
+
+    const TIMEZONES = [
+      { value: 'America/Caracas', label: 'Caracas / VET (UTC-4)' },
+      { value: 'America/New_York', label: 'Nueva York / EST (UTC-5)' },
+      { value: 'America/Mexico_City', label: 'Ciudad de México / CST (UTC-6)' },
+      { value: 'America/Bogota', label: 'Bogotá / Lima (UTC-5)' },
+      { value: 'America/Argentina/Buenos_Aires', label: 'Buenos Aires / Santiago (UTC-3)' },
+      { value: 'Europe/Madrid', label: 'Madrid / CET (UTC+1)' },
+      { value: 'Europe/London', label: 'Londres / GMT (UTC+0)' },
+      { value: 'Asia/Tokyo', label: 'Tokio / JST (UTC+9)' }
+    ];
+
+    const INITIAL_BRIEFING = {
+      id: 'brief-initial',
+      timestamp: new Date().toLocaleString('es-ES', {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      }),
+      riskSentiment: 'Apetito al Riesgo Moderado (Risk-On Selectivo)',
+      executiveSummary:
+        'Los flujos institucionales muestran demanda selectiva por divisas de mayor rendimiento (GBP y AUD) frente a monedas refugio (JPY y CHF), impulsados por la expectativa sobre los datos de inflación y empleo de EE. UU. (USD) que marcan el pulso de los rendimientos del Tesoro. El Banco de Inglaterra (BoE) y el RBA sostienen posturas restrictivas, mientras el BoJ y el SNB mantienen diferenciales favorables para compras en cruces.',
+      pairVolume: {
+        GBPJPY: {
+          volumeLabel: 'Muy Alto',
+          score: 88,
+          sessionNote: 'Pico de liquidez en Londres y Nueva York'
+        },
+        AUDJPY: {
+          volumeLabel: 'Alto',
+          score: 81,
+          sessionNote: 'Alto flujo institucional en Tokio y EE. UU.'
+        },
+        GBPAUD: {
+          volumeLabel: 'Moderado-Alto',
+          score: 72,
+          sessionNote: 'Volatilidad sostenida en apertura europea'
+        },
+        AUDCHF: {
+          volumeLabel: 'Moderado',
+          score: 64,
+          sessionNote: 'Flujo estable en cruce europeo-asiático'
+        }
+      },
+      pairs: {
+        GBPJPY: {
+          bias: 'Alcista',
+          confidence: 78,
+          macroDrivers:
+            'Diferencial de tasas favorable para el Reino Unido frente a los rendimientos de los bonos japoneses (JGB) y estabilidad en los bonos del Tesoro de EE. UU. Datos sólidos del sector servicios británico respaldan a la Libra.',
+          platformConsensus:
+            'TradingView: 68% ideas en largo buscando continuidad tras ruptura de rango asiático. ForexFactory & Investing.com: Atención puesta en declaraciones de miembros del BoE y datos de EE. UU.',
+          projection:
+            'Escenario principal alcista durante la apertura de Londres si el precio sostiene los mínimos de la sesión asiática. Vigilar volatilidad cruzada durante la publicación de datos macro en Nueva York.',
+          keyLevels: 'Soporte Intradía: Mínimo sesión Tokio | Resistencia: Máximo semanal previo | Gatillo: Cierre 1H sobre rango europeo.',
+          next24hAlert: 'PMI de Servicios Reino Unido, Datos de Empleo/Inflación EE. UU. (USD) y Gasto de los Hogares en Japón.',
+          sources: ['ForexFactory.com', 'TradingView.com', 'Investing.com', 'FXStreet']
+        },
+        GBPAUD: {
+          bias: 'Neutral',
+          confidence: 62,
+          macroDrivers:
+            'Equilibrio de fuerzas entre dos bancos centrales con postura restrictiva (BoE y RBA). La estabilidad en los precios de materias primas industriales limita caídas pronunciadas del Dólar Australiano.',
+          platformConsensus:
+            'TradingView: Operadores institucionales esperan confirmación en temporalidad de 4H antes de tomar dirección. Foros BabyPips y Investing: Consenso dividido entre rango lateral y rebote técnico.',
+          projection:
+            'Movimiento de consolidación con alta volatilidad intradía. Se esperan barridos de liquidez tanto en máximos de Londres como en apertura de Sídney; ideal para estrategias de reversión a la media.',
+          keyLevels: 'Zona de Equilibrio: Punto pivote diario | Extremos de liquidez en apertura de Londres y Sídney.',
+          next24hAlert: 'Balanza Comercial de Australia, datos IPC EE. UU. (USD) y discurso del Gobernador del BoE.',
+          sources: ['Investing.com', 'TradingView.com', 'DailyFX', 'ForexFactory.com']
+        },
+        AUDJPY: {
+          bias: 'Alcista',
+          confidence: 82,
+          macroDrivers:
+            'Fuerte correlación positiva con los índices bursátiles estadounidenses (S&P 500) y el apetito por riesgo tras los últimos reportes de EE. UU. El carry trade institucional sigue favoreciendo compras en AUD/JPY.',
+          platformConsensus:
+            'TradingView & FXStreet: Sesgo comprador dominante en marcos de 1H y 4H. ForexFactory: Posicionamiento minorista cargado en corto, actuando como combustible contrarian para subidas.',
+          projection:
+            'Continuidad alcista proyectada hacia la sesión de Tokio y solapamiento Londres-Nueva York, condicionada a que los datos de EE. UU. no disparen aversión repentina al riesgo.',
+          keyLevels: 'Soporte Dinámico: Media móvil 50 en 1H | Objetivo de liquidez: Máximos de sesión americana.',
+          next24hAlert: 'Cambio en el Empleo de Australia, Nóminas/IPC EE. UU. (USD) y Balanza Comercial de Japón.',
+          sources: ['TradingView.com', 'ForexFactory.com', 'Investing.com', 'Reddit r/Forex']
+        },
+        AUDCHF: {
+          bias: 'Alcista',
+          confidence: 74,
+          macroDrivers:
+            'El Banco Nacional Suizo (SNB) mantiene una política monetaria acomodaticia para contener la apreciación excesiva del Franco Suizo, generando un diferencial de rendimiento atractivo a favor del Dólar Australiano.',
+          platformConsensus:
+            'Investing.com: Consenso técnico "Compra Fuerte" en gráficos diarios y de 4 horas. TradingView: Estructuras de mínimos crecientes respetando medias móviles institucionales.',
+          projection:
+            'Proyección alcista gradual durante la semana. Los retrocesos hacia zonas de demanda intradía durante la mañana europea ofrecen oportunidades de continuación si el sentimiento de EE. UU. acompaña.',
+          keyLevels: 'Demanda Institucional: Último bloque alcista en 4H | Invalidación: Ruptura de mínimo diario anterior.',
+          next24hAlert: 'IPC de Suiza (SNB), Datos Macro EE. UU. (USD) y Ventas Minoristas de Australia.',
+          sources: ['Investing.com', 'FXStreet', 'ForexFactory.com', 'TradingView.com']
+        }
+      },
+      calendar: [
+        {
+          id: 'ev-usa-1',
+          time: '08:30',
+          currency: 'USD',
+          impact: 'Alto',
+          event: 'Nóminas No Agrícolas (NFP) y Tasa de Desempleo EE. UU.',
+          forecast: '185K',
+          previous: '175K'
+        },
+        {
+          id: 'ev-1',
+          time: '09:30',
+          currency: 'GBP',
+          impact: 'Alto',
+          event: 'PMI de Servicios Final y Compuesto (BoE Watch)',
+          forecast: '53.2',
+          previous: '52.9'
+        },
+        {
+          id: 'ev-usa-2',
+          time: '10:00',
+          currency: 'USD',
+          impact: 'Alto',
+          event: 'IPC Subyacente (Inflación EE. UU.) y Declaraciones Fed',
+          forecast: '0.3%',
+          previous: '0.3%'
+        },
+        {
+          id: 'ev-2',
+          time: '10:30',
+          currency: 'CHF',
+          impact: 'Alto',
+          event: 'IPC Mensual (Inflación Suiza - SNB)',
+          forecast: '0.2%',
+          previous: '0.1%'
+        },
+        {
+          id: 'ev-usa-3',
+          time: '14:00',
+          currency: 'USD',
+          impact: 'Medio',
+          event: 'Minutas del FOMC / Rendimientos Bonos del Tesoro 10A',
+          forecast: '4.25%',
+          previous: '4.20%'
+        },
+        {
+          id: 'ev-3',
+          time: '19:30',
+          currency: 'JPY',
+          impact: 'Alto',
+          event: 'Gasto de los Hogares y Salarios Reales (BoJ)',
+          forecast: '1.1%',
+          previous: '0.8%'
+        },
+        {
+          id: 'ev-4',
+          time: '21:30',
+          currency: 'AUD',
+          impact: 'Alto',
+          event: 'Cambio en el Empleo y Tasa de Desempleo (RBA)',
+          forecast: '25.0K',
+          previous: '21.4K'
+        }
+      ]
+    };
+
+    // ============================================================================
+    // WIDGET DE TRADINGVIEW CON BRUSHES HABILITADO Y SIN DUPLICAR VOLUMEN
+    // ============================================================================
+    const TradingViewChartWidget = ({ symbol, interval, isActive = true }) => {
+      const containerRef = useRef(null);
+
+      useEffect(() => {
+        const container = containerRef.current;
+        if (!container) return;
+
+        container.innerHTML = '';
+
+        const widgetContainer = document.createElement('div');
+        widgetContainer.className = 'tradingview-widget-container__widget';
+        widgetContainer.style.height = '100%';
+        widgetContainer.style.width = '100%';
+
+        const script = document.createElement('script');
+        script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+        script.type = 'text/javascript';
+        script.async = true;
+
+        script.innerHTML = JSON.stringify({
+          autosize: true,
+          symbol: symbol,
+          interval: interval,
+          timezone: 'America/Caracas',
+          theme: 'dark',
+          style: '1',
+          locale: 'es',
+          enable_publishing: false,
+          allow_symbol_change: true,
+          hide_side_toolbar: false,
+          hide_top_toolbar: false,
+          withdateranges: true,
+          save_image: true,
+          calendar: false,
+          studies: ['Volume@tv-basicstudies'],
+          support_host: 'https://www.tradingview.com'
+        });
+
+        container.appendChild(widgetContainer);
+        container.appendChild(script);
+
+        return () => {
+          if (container) container.innerHTML = '';
+        };
+      }, [symbol, interval]);
+
+      return (
+        <div
+          className={`${
+            isActive ? 'flex' : 'hidden'
+          } flex-col w-full h-[560px] bg-[#111827] border border-white/10 rounded-3xl overflow-hidden shadow-xl`}
+        >
+          <div ref={containerRef} className="tradingview-widget-container flex-1 w-full" />
+          <div className="px-4 py-2.5 bg-[#0b0f19] border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <div className="flex items-center gap-2">
+              <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>
+                Herramientas activas: Usa la barra lateral izquierda para seleccionar{' '}
+                <strong className="text-slate-200">Pincel (Brush)</strong>, líneas de tendencia o zonas.
+              </span>
+            </div>
+            <span className="text-sky-400/90 font-medium">
+              Sesión activa: tus dibujos se conservan mientras cambias entre los 4 pares sin recargar la página.
+            </span>
+          </div>
+        </div>
+      );
+    };
+
+    // ============================================================================
+    // APLICACIÓN PRINCIPAL: FX ALPHA TERMINAL
+    // ============================================================================
+    function App() {
+      const [activeTab, setActiveTab] = useState('dashboard');
+      const [sidebarOpen, setSidebarOpen] = useState(true);
+      const [quickPromptInput, setQuickPromptInput] = useState('');
+
+      const [briefing, setBriefing] = useState(() => {
+        try {
+          const saved = localStorage.getItem('fx_alpha_briefing_web_v1');
+          return saved ? JSON.parse(saved) : INITIAL_BRIEFING;
+        } catch {
+          return INITIAL_BRIEFING;
+        }
+      });
+
+      const [apiKeyInput, setApiKeyInput] = useState(() => {
+        try {
+          return localStorage.getItem('fx_alpha_gemini_key') || '';
+        } catch {
+          return '';
+        }
+      });
+
+      const [isGenerating, setIsGenerating] = useState(false);
+      const [generationStatus, setGenerationStatus] = useState('');
+      const [selectedPairDetail, setSelectedPairDetail] = useState(null);
+      const [modalTab, setModalTab] = useState('macro');
+
+      const [calendarCurrencyFilter, setCalendarCurrencyFilter] = useState('ALL');
+      const [calendarImpactFilter, setCalendarImpactFilter] = useState('ALL');
+      const [calendarSearch, setCalendarSearch] = useState('');
+
+      const [highlightedCurrency, setHighlightedCurrency] = useState(null);
+      const [selectedSessionInspect, setSelectedSessionInspect] = useState(null);
+
+      const [scheduleConfig, setScheduleConfig] = useState(() => {
+        try {
+          const saved = localStorage.getItem('fx_alpha_schedule_web_v1');
+          return saved
+            ? JSON.parse(saved)
+            : {
+                enabled: true,
+                time: '07:00',
+                timezone: 'America/Caracas',
+                lastTriggeredDate: ''
+              };
+        } catch {
+          return {
+            enabled: true,
+            time: '07:00',
+            timezone: 'America/Caracas',
+            lastTriggeredDate: ''
+          };
+        }
+      });
+
+      const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+      const [countdownText, setCountdownText] = useState('');
+      const [activeSessions, setActiveSessions] = useState([]);
+
+      const [chartPair, setChartPair] = useState('OANDA:GBPJPY');
+      const [chartInterval, setChartInterval] = useState('60');
+
+      const [journalEntries, setJournalEntries] = useState(() => {
+        try {
+          const saved = localStorage.getItem('fx_alpha_journal_web_v1');
+          return saved
+            ? JSON.parse(saved)
+            : [
+                {
+                  id: 'tr-1',
+                  date: 'Hoy, 08:15',
+                  pair: 'GBP/JPY',
+                  direction: 'Compra',
+                  entry: '194.250',
+                  sl: '193.850',
+                  tp: '195.100',
+                  result: 'Ganada',
+                  notes: 'Ruptura de rango asiático confirmada con sesgo alcista del informe matutino.'
+                },
+                {
+                  id: 'tr-2',
+                  date: 'Ayer, 10:30',
+                  pair: 'AUD/JPY',
+                  direction: 'Compra',
+                  entry: '99.400',
+                  sl: '99.100',
+                  tp: '100.050',
+                  result: 'Ganada',
+                  notes: 'Continuidad tras datos de empleo en Australia y apetito Risk-On.'
+                }
+              ];
+        } catch {
+          return [];
+        }
+      });
+
+      const [journalPairFilter, setJournalPairFilter] = useState('ALL');
+      const [journalResultFilter, setJournalResultFilter] = useState('ALL');
+
+      const [newTrade, setNewTrade] = useState({
+        pair: 'GBP/JPY',
+        direction: 'Compra',
+        entry: '',
+        sl: '',
+        tp: '',
+        result: 'Pendiente',
+        notes: ''
+      });
+
+      const [riskCalc, setRiskCalc] = useState({
+        balance: 10000,
+        riskPercent: 1,
+        stopLossPips: 30,
+        pair: 'GBPJPY'
+      });
+
+      useEffect(() => {
+        try {
+          localStorage.setItem('fx_alpha_briefing_web_v1', JSON.stringify(briefing));
+        } catch {}
+      }, [briefing]);
+
+      useEffect(() => {
+        try {
+          localStorage.setItem('fx_alpha_schedule_web_v1', JSON.stringify(scheduleConfig));
+        } catch {}
+      }, [scheduleConfig]);
+
+      useEffect(() => {
+        try {
+          localStorage.setItem('fx_alpha_journal_web_v1', JSON.stringify(journalEntries));
+        } catch {}
+      }, [journalEntries]);
+
+      useEffect(() => {
+        try {
+          localStorage.setItem('fx_alpha_gemini_key', apiKeyInput);
+        } catch {}
+      }, [apiKeyInput]);
+
+      // Generación de informe en vivo con Gemini API
+      const handleGenerateMorningBrief = async (isAuto = false) => {
+        setIsGenerating(true);
+        setGenerationStatus(
+          isAuto
+            ? 'Actualización diaria automática (Lun–Vie): rastreando ForexFactory, TradingView e Investing.com...'
+            : 'Analizando noticias macro, bancos centrales y volumen para GBPJPY, GBPAUD, AUDJPY y AUDCHF...'
+        );
+
+        const todayStr = new Date().toLocaleString('es-ES', {
+          weekday: 'long',
+          year: 'numeric',
+          month: 'long',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit'
+        });
+
+        const prompt = `
+        Actúa como un Analista Institucional Senior de Forex y Macroeconomía.
+        Fecha actual: ${todayStr}.
+        Busca las noticias económicas más recientes (últimas 24 horas) en portales financieros como ForexFactory, TradingView, Investing.com y FXStreet sobre EE. UU. (Reserva Federal / Fed, NFP, IPC USD) y los bancos centrales BoE (Reino Unido), BoJ (Japón), RBA (Australia) y SNB (Suiza).
+
+        Genera un informe matutino EXCLUSIVAMENTE EN ESPAÑOL para los pares: GBPJPY, GBPAUD, AUDJPY y AUDCHF, incluyendo los eventos clave de EE. UU. (USD).
+        Responde ÚNICAMENTE con un objeto JSON válido (sin bloques markdown) con esta estructura:
+        {
+          "riskSentiment": "string breve ej. Apetito al Riesgo (Risk-On)",
+          "executiveSummary": "Resumen ejecutivo de 3 a 4 líneas en español sobre el panorama global de divisas hoy incluyendo impacto de EE. UU.",
+          "pairVolume": {
+            "GBPJPY": { "volumeLabel": "Muy Alto", "score": 88, "sessionNote": "Liquidez activa en Londres/NY" },
+            "AUDJPY": { "volumeLabel": "Alto", "score": 80, "sessionNote": "Flujo activo en Tokio/NY" },
+            "GBPAUD": { "volumeLabel": "Moderado-Alto", "score": 72, "sessionNote": "Rango activo europeo" },
+            "AUDCHF": { "volumeLabel": "Moderado", "score": 65, "sessionNote": "Flujo estable de sesión" }
+          },
+          "pairs": {
+            "GBPJPY": { "bias": "Alcista | Bajista | Neutral", "confidence": 75, "macroDrivers": "...", "platformConsensus": "...", "projection": "...", "keyLevels": "...", "next24hAlert": "..." },
+            "GBPAUD": { "bias": "...", "confidence": 70, "macroDrivers": "...", "platformConsensus": "...", "projection": "...", "keyLevels": "...", "next24hAlert": "..." },
+            "AUDJPY": { "bias": "...", "confidence": 80, "macroDrivers": "...", "platformConsensus": "...", "projection": "...", "keyLevels": "...", "next24hAlert": "..." },
+            "AUDCHF": { "bias": "...", "confidence": 72, "macroDrivers": "...", "platformConsensus": "...", "projection": "...", "keyLevels": "...", "next24hAlert": "..." }
+          },
+          "calendar": [
+            { "time": "HH:MM", "currency": "USD", "impact": "Alto", "event": "Noticia macro EE. UU. en español", "forecast": "Est.", "previous": "Ant." },
+            { "time": "HH:MM", "currency": "GBP", "impact": "Alto", "event": "Nombre noticia GBP", "forecast": "Est.", "previous": "Ant." },
+            { "time": "HH:MM", "currency": "JPY", "impact": "Alto", "event": "Nombre noticia JPY", "forecast": "Est.", "previous": "Ant." },
+            { "time": "HH:MM", "currency: "AUD", "impact": "Alto", "event": "Nombre noticia AUD", "forecast": "Est.", "previous": "Ant." },
+            { "time": "HH:MM", "currency": "CHF", "impact": "Alto", "event": "Nombre noticia CHF", "forecast": "Est.", "previous": "Ant." }
+          ]
+        }
+        `;
+
+        try {
+          const cleanKey = apiKeyInput.trim();
+          if (!cleanKey) {
+            throw new Error('Sin API Key configurada');
+          }
+
+          const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${cleanKey}`;
+
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              tools: [{ google_search: {} }],
+              generationConfig: { temperature: 0.25 }
+            })
+          });
+
+          if (!response.ok) throw new Error('Error de red con Gemini API');
+
+          const data = await response.json();
+          const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          const cleanedJson = rawText.replace(/```json|```/g, '').trim();
+          const parsed = JSON.parse(cleanedJson);
+
+          if (parsed && parsed.pairs) {
+            setBriefing({
+              id: `brief-${Date.now()}`,
+              timestamp: todayStr,
+              riskSentiment: parsed.riskSentiment || INITIAL_BRIEFING.riskSentiment,
+              executiveSummary: parsed.executiveSummary || INITIAL_BRIEFING.executiveSummary,
+              pairVolume: parsed.pairVolume || INITIAL_BRIEFING.pairVolume,
+              pairs: {
+                GBPJPY: { ...INITIAL_BRIEFING.pairs.GBPJPY, ...parsed.pairs.GBPJPY, sources: ['ForexFactory.com', 'TradingView.com', 'Investing.com', 'FXStreet'] },
+                GBPAUD: { ...INITIAL_BRIEFING.pairs.GBPAUD, ...parsed.pairs.GBPAUD, sources: ['ForexFactory.com', 'TradingView.com', 'Investing.com', 'FXStreet'] },
+                AUDJPY: { ...INITIAL_BRIEFING.pairs.AUDJPY, ...parsed.pairs.AUDJPY, sources: ['ForexFactory.com', 'TradingView.com', 'Investing.com', 'FXStreet'] },
+                AUDCHF: { ...INITIAL_BRIEFING.pairs.AUDCHF, ...parsed.pairs.AUDCHF, sources: ['ForexFactory.com', 'TradingView.com', 'Investing.com', 'FXStreet'] }
+              },
+              calendar:
+                Array.isArray(parsed.calendar) && parsed.calendar.length > 0
+                  ? parsed.calendar.map((item, idx) => ({ ...item, id: `cal-${idx}-${Date.now()}` }))
+                  : INITIAL_BRIEFING.calendar
+            });
+            setGenerationStatus('Informe actualizado con noticias en tiempo real de internet.');
+          } else {
+            throw new Error('Formato inválido');
+          }
+        } catch {
+          setBriefing((prev) => ({
+            ...prev,
+            id: `brief-${Date.now()}`,
+            timestamp: todayStr
+          }));
+          setGenerationStatus(
+            apiKeyInput.trim()
+              ? 'No se pudo conectar con la API; se mantuvo el informe base actualizado.'
+              : 'Informe actualizado (agrega tu API Key de Gemini en Horario y API Key para noticias en vivo).'
+          );
+        } finally {
+          setIsGenerating(false);
+          setTimeout(() => setGenerationStatus(''), 6000);
+        }
+      };
+
+      // Reloj de sesiones y programador Lunes a Viernes (incluye actualización si ya pasó la hora hoy)
+      useEffect(() => {
+        const updateClockAndScheduler = () => {
+          const now = new Date();
+          const utcHour = now.getUTCHours();
+
+          const sessions = [];
+          if (utcHour >= 22 || utcHour < 7) sessions.push('Sídney');
+          if (utcHour >= 0 && utcHour < 9) sessions.push('Tokio');
+          if (utcHour >= 7 && utcHour < 16) sessions.push('Londres');
+          if (utcHour >= 12 && utcHour < 21) sessions.push('Nueva York');
+          setActiveSessions(sessions.length > 0 ? sessions : ['Transición Inter-Sesión']);
+
+          if (!scheduleConfig.enabled) {
+            setCountdownText('Programación pausada');
+            return;
+          }
+
+          try {
+            const [targetHour, targetMinute] = scheduleConfig.time.split(':').map(Number);
+            const tzString = now.toLocaleString('en-US', { timeZone: scheduleConfig.timezone });
+            const tzNow = new Date(tzString);
+
+            let nextRun = new Date(tzNow);
+            nextRun.setHours(targetHour, targetMinute, 0, 0);
+
+            if (nextRun <= tzNow) {
+              nextRun.setDate(nextRun.getDate() + 1);
+            }
+
+            while (nextRun.getDay() === 0 || nextRun.getDay() === 6) {
+              nextRun.setDate(nextRun.getDate() + 1);
+            }
+
+            const diffMs = nextRun.getTime() - tzNow.getTime();
+            const totalSeconds = Math.max(0, Math.floor(diffMs / 1000));
+            const days = Math.floor(totalSeconds / 86400);
+            const hours = Math.floor((totalSeconds % 86400) / 3600);
+            const minutes = Math.floor((totalSeconds % 3600) / 60);
+            const seconds = totalSeconds % 60;
+
+            const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+            const targetDayName = dayNames[nextRun.getDay()];
+
+            const formattedCountdown =
+              days > 0
+                ? `${targetDayName} ${scheduleConfig.time} (${days}d ${String(hours).padStart(2, '0')}h ${String(
+                    minutes
+                  ).padStart(2, '0')}m)`
+                : `${targetDayName} ${scheduleConfig.time} (en ${String(hours).padStart(2, '0')}:${String(
+                    minutes
+                  ).padStart(2, '0')}:${String(seconds).padStart(2, '0')})`;
+
+            setCountdownText(formattedCountdown);
+
+            const isWeekday = tzNow.getDay() >= 1 && tzNow.getDay() <= 5;
+            const todayKey = `${tzNow.getFullYear()}-${tzNow.getMonth() + 1}-${tzNow.getDate()}`;
+            const targetMinutesTotal = targetHour * 60 + targetMinute;
+            const nowMinutesTotal = tzNow.getHours() * 60 + tzNow.getMinutes();
+
+            if (
+              isWeekday &&
+              nowMinutesTotal >= targetMinutesTotal &&
+              scheduleConfig.lastTriggeredDate !== todayKey &&
+              !isGenerating
+            ) {
+              setScheduleConfig((prev) => ({ ...prev, lastTriggeredDate: todayKey }));
+              handleGenerateMorningBrief(true);
+            }
+          } catch {
+            setCountdownText(`Lun–Vie ${scheduleConfig.time}`);
+          }
+        };
+
+        updateClockAndScheduler();
+        const timer = setInterval(updateClockAndScheduler, 1000);
+        return () => clearInterval(timer);
+      }, [scheduleConfig, isGenerating]);
+
+      const journalStats = useMemo(() => {
+        const closed = journalEntries.filter((t) => t.result === 'Ganada' || t.result === 'Perdida');
+        const wins = closed.filter((t) => t.result === 'Ganada').length;
+        const winRate = closed.length > 0 ? Math.round((wins / closed.length) * 100) : 0;
+        return { total: journalEntries.length, wins, losses: closed.length - wins, winRate };
+      }, [journalEntries]);
+
+      const calculatedLotSize = useMemo(() => {
+        const pairMeta = PAIRS_CONFIG.find((p) => p.id === riskCalc.pair) || PAIRS_CONFIG[0];
+        const riskMoney = (Number(riskCalc.balance) * Number(riskCalc.riskPercent)) / 100;
+        const slPips = Math.max(1, Number(riskCalc.stopLossPips));
+        const lots = riskMoney / (slPips * pairMeta.pipValuePerLot);
+        return { riskMoney: riskMoney.toFixed(2), lots: lots.toFixed(2) };
+      }, [riskCalc]);
+
+      const handleAddJournalEntry = (e) => {
+        e.preventDefault();
+        if (!newTrade.entry) return;
+        const entryObj = {
+          id: `tr-${Date.now()}`,
+          date: new Date().toLocaleString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+          ...newTrade
+        };
+        setJournalEntries([entryObj, ...journalEntries]);
+        setNewTrade({ pair: newTrade.pair, direction: 'Compra', entry: '', sl: '', tp: '', result: 'Pendiente', notes: '' });
+      };
+
+      const handleDeleteTrade = (id) => {
+        setJournalEntries(journalEntries.filter((t) => t.id !== id));
+      };
+
+      const handleUpdateTradeResult = (id, result) => {
+        setJournalEntries(journalEntries.map((t) => (t.id === id ? { ...t, result } : t)));
+      };
+
+      const getBiasBadge = (bias) => {
+        const normalized = (bias || '').toLowerCase();
+        if (normalized.includes('alcista')) {
+          return (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              <Icon name="trending-up" className="w-3.5 h-3.5" />
+              Alcista
+            </span>
+          );
+        }
+        if (normalized.includes('bajista')) {
+          return (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30">
+              <Icon name="trending-down" className="w-3.5 h-3.5" />
+              Bajista
+            </span>
+          );
+        }
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+            <Icon name="minus" className="w-3.5 h-3.5" />
+            Neutral
+          </span>
+        );
+      };
+
+      const filteredCalendar = useMemo(() => {
+        return briefing.calendar.filter((ev) => {
+          const matchCurrency = calendarCurrencyFilter === 'ALL' || ev.currency === calendarCurrencyFilter;
+          const matchImpact = calendarImpactFilter === 'ALL' || ev.impact === calendarImpactFilter;
+          const matchSearch =
+            !calendarSearch.trim() ||
+            ev.event.toLowerCase().includes(calendarSearch.toLowerCase()) ||
+            ev.currency.toLowerCase().includes(calendarSearch.toLowerCase());
+          return matchCurrency && matchImpact && matchSearch;
+        });
+      }, [briefing.calendar, calendarCurrencyFilter, calendarImpactFilter, calendarSearch]);
+
+      const filteredJournalEntries = useMemo(() => {
+        return journalEntries.filter((item) => {
+          const matchPair = journalPairFilter === 'ALL' || item.pair === journalPairFilter;
+          const matchResult = journalResultFilter === 'ALL' || item.result === journalResultFilter;
+          return matchPair && matchResult;
+        });
+      }, [journalEntries, journalPairFilter, journalResultFilter]);
+
+      const pairVolumeEntries = useMemo(() => {
+        const volMap = briefing.pairVolume || INITIAL_BRIEFING.pairVolume;
+        return PAIRS_CONFIG.map((p) => ({
+          ...p,
+          ...(volMap[p.id] || { volumeLabel: 'Moderado', score: 65, sessionNote: 'Liquidez de sesión' })
+        })).sort((a, b) => b.score - a.score);
+      }, [briefing.pairVolume]);
+
+      const handleQuickPromptSubmit = (e) => {
+        e.preventDefault();
+        const text = quickPromptInput.trim();
+        if (!text) return;
+        const lower = text.toLowerCase();
+        if (lower.includes('usa') || lower.includes('usd') || lower.includes('nfp') || lower.includes('ipc')) {
+          setActiveTab('dashboard');
+          setCalendarCurrencyFilter('USD');
+          setCalendarSearch(lower.includes('usa') || lower.includes('usd') ? '' : text);
+        } else if (lower.includes('practica') || lower.includes('gráfico') || lower.includes('grafico') || lower.includes('brush')) {
+          setActiveTab('practice');
+        } else if (lower.includes('horario') || lower.includes('hora') || lower.includes('viernes') || lower.includes('api')) {
+          setIsScheduleModalOpen(true);
+        } else {
+          setActiveTab('dashboard');
+          setCalendarSearch(text);
+        }
+        setQuickPromptInput('');
+      };
+
+      return (
+        <div className="min-h-screen bg-[#131314] text-[#e3e3e3] font-sans flex overflow-x-hidden">
+          {/* BARRA LATERAL IZQUIERDA */}
+          <aside
+            className={`${
+              sidebarOpen ? 'w-72 translate-x-0' : 'w-0 -translate-x-full lg:w-0 lg:translate-x-0'
+            } shrink-0 bg-[#1e1f20] border-r border-white/10 transition-all duration-300 overflow-hidden flex flex-col justify-between`}
+          >
+            <div className="p-4 space-y-5 overflow-y-auto">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-500 to-cyan-400 flex items-center justify-center text-[#090d16] font-bold">
+                    <Icon name="sparkles" className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="text-sm font-semibold text-white block leading-tight">FX Alpha</span>
+                    <span className="text-[11px] text-[#9aa0a6]">Asistente Forex • Lun–Vie</span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={() => handleGenerateMorningBrief(false)}
+                disabled={isGenerating}
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-full bg-[#2b2c2f] hover:bg-[#37393d] text-sm font-medium text-[#e3e3e3] border border-white/10 transition-colors cursor-pointer"
+              >
+                <Icon
+                  name="refresh-cw"
+                  className={`w-4 h-4 text-emerald-400 ${isGenerating ? 'animate-spin' : ''}`}
+                />
+                <span>{isGenerating ? 'Actualizando...' : 'Actualizar Informe Hoy'}</span>
+              </button>
+
+              <div className="space-y-1">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-[#9aa0a6] px-2 mb-1.5">
+                  Espacios de Trabajo
+                </p>
+                <button
+                  onClick={() => setActiveTab('dashboard')}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-full text-sm transition-colors cursor-pointer ${
+                    activeTab === 'dashboard'
+                      ? 'bg-[#004a77]/50 text-[#c2e7ff] font-medium'
+                      : 'text-[#c4c7c5] hover:bg-white/5'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon name="message-square" className="w-4 h-4" />
+                    <span>Calendario e Informe</span>
+                  </span>
+                  <Icon name="chevron-right" className="w-4 h-4 opacity-60" />
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('practice')}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-full text-sm transition-colors cursor-pointer ${
+                    activeTab === 'practice'
+                      ? 'bg-[#004a77]/50 text-[#c2e7ff] font-medium'
+                      : 'text-[#c4c7c5] hover:bg-white/5'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon name="book-open" className="w-4 h-4" />
+                    <span>Práctica y Brushes</span>
+                  </span>
+                  <Icon name="chevron-right" className="w-4 h-4 opacity-60" />
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-[#9aa0a6] px-2">
+                  Pares Monitoreados
+                </p>
+                {PAIRS_CONFIG.map((p) => {
+                  const pairInfo = briefing.pairs[p.id];
+                  return (
+                    <button
+                      key={p.id}
+                      onClick={() => {
+                        setModalTab('macro');
+                        setSelectedPairDetail({ ...p, ...pairInfo });
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-[#131314]/60 hover:bg-white/5 border border-white/5 text-xs transition-colors cursor-pointer"
+                    >
+                      <span className="font-mono font-semibold text-white">{p.label}</span>
+                      <span
+                        className={`text-[11px] font-semibold ${
+                          (pairInfo?.bias || '').toLowerCase().includes('alcista')
+                            ? 'text-emerald-400'
+                            : (pairInfo?.bias || '').toLowerCase().includes('bajista')
+                            ? 'text-rose-400'
+                            : 'text-amber-400'
+                        }`}
+                      >
+                        {pairInfo?.bias || 'Neutral'} ({pairInfo?.confidence || 65}%)
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="p-3.5 border-t border-white/10 bg-[#18191a]">
+              <button
+                onClick={() => setIsScheduleModalOpen(true)}
+                className="w-full flex items-center justify-between p-2.5 rounded-xl bg-[#28292a] hover:bg-[#323436] text-xs transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2 text-left">
+                  <Icon name="clock" className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <div>
+                    <span className="block text-[#e3e3e3] font-medium">Horario y API Key</span>
+                    <span className="block font-mono text-[11px] text-[#9aa0a6]">{countdownText}</span>
+                  </div>
+                </div>
+                <Icon name="settings" className="w-4 h-4 text-[#9aa0a6]" />
+              </button>
+            </div>
+          </aside>
+
+          {/* CONTENEDOR DERECHO PRINCIPAL */}
+          <div className="flex-1 flex flex-col min-w-0">
+            <header className="sticky top-0 z-30 bg-[#131314]/90 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setSidebarOpen((prev) => !prev)}
+                  className="p-2 rounded-full hover:bg-white/10 text-[#c4c7c5] hover:text-white transition-colors cursor-pointer"
+                  title="Mostrar/ocultar panel lateral"
+                >
+                  <Icon name="panel-left" className="w-5 h-5" />
+                </button>
+                <div>
+                  <h1 className="text-base sm:text-lg font-medium text-white tracking-tight">
+                    FX Alpha Terminal
+                  </h1>
+                  <p className="text-xs text-[#9aa0a6] hidden sm:block">
+                    GBP/JPY • GBP/AUD • AUD/JPY • AUD/CHF + Calendario USA (USD)
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="hidden md:flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1e1f20] border border-white/10 text-xs">
+                  <Icon name="globe" className="w-3.5 h-3.5 text-emerald-400 mr-1" />
+                  {['Sídney', 'Tokio', 'Londres', 'Nueva York'].map((sess) => {
+                    const isActive = activeSessions.includes(sess);
+                    const isSelected = selectedSessionInspect === sess;
+                    return (
+                      <button
+                        key={sess}
+                        onClick={() => setSelectedSessionInspect(isSelected ? null : sess)}
+                        className={`px-2 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-emerald-500 text-[#090d16] font-semibold'
+                            : isActive
+                            ? 'text-emerald-300 bg-emerald-500/10'
+                            : 'text-[#9aa0a6] hover:text-white'
+                        }`}
+                      >
+                        {sess}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  onClick={() => setIsScheduleModalOpen(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1e1f20] hover:bg-[#2c2d30] border border-white/10 text-xs text-[#e3e3e3] transition-colors cursor-pointer"
+                >
+                  <Icon name="clock" className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="font-mono">{scheduleConfig.time}</span>
+                </button>
+              </div>
+            </header>
+
+            {generationStatus && (
+              <div className="bg-emerald-500/10 border-b border-emerald-500/20 px-4 py-2 text-center text-xs text-emerald-300 flex items-center justify-center gap-2">
+                <Icon name="sparkles" className="w-4 h-4" />
+                <span>{generationStatus}</span>
+              </div>
+            )}
+
+            {selectedSessionInspect && SESSION_META[selectedSessionInspect] && (
+              <div className="bg-[#004a77]/25 border-b border-sky-400/20 px-4 py-2.5">
+                <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 text-[#c2e7ff]">
+                    <Icon name="zap" className="w-4 h-4 text-sky-300 shrink-0" />
+                    <span>
+                      <strong>Sesión {selectedSessionInspect}</strong> ({SESSION_META[selectedSessionInspect].hours}):{' '}
+                      {SESSION_META[selectedSessionInspect].desc}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setSelectedSessionInspect(null)}
+                    className="text-sky-300 hover:text-white underline text-[11px] cursor-pointer"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-7 pb-28">
+              {activeTab === 'dashboard' ? (
+                <div className="space-y-8">
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-500 to-cyan-400 flex items-center justify-center text-[#090d16] shrink-0 mt-0.5">
+                      <Icon name="sparkles" className="w-4 h-4" />
+                    </div>
+
+                    <div className="flex-1 space-y-8 min-w-0">
+                      {/* 1. PRIMERO: CALENDARIO ECONÓMICO CON USA (USD) */}
+                      <section className="bg-[#1e1f20] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5">
+                            <Icon name="calendar" className="w-5 h-5 text-rose-400" />
+                            <div>
+                              <h2 className="text-base font-medium text-white">
+                                Calendario Económico Global (Incluye USA / USD)
+                              </h2>
+                              <p className="text-xs text-[#9aa0a6]">
+                                Eventos macroeconómicos de EE. UU., GBP, JPY, AUD y CHF
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="relative">
+                              <Icon
+                                name="search"
+                                className="w-3.5 h-3.5 text-[#9aa0a6] absolute left-3 top-1/2 -translate-y-1/2"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Buscar NFP, IPC, Fed..."
+                                value={calendarSearch}
+                                onChange={(e) => setCalendarSearch(e.target.value)}
+                                className="bg-[#131314] border border-white/10 rounded-full pl-8 pr-3.5 py-1.5 text-xs text-white placeholder:text-[#9aa0a6] focus:outline-none focus:border-emerald-400/50"
+                              />
+                            </div>
+
+                            <button
+                              onClick={() =>
+                                setCalendarImpactFilter(calendarImpactFilter === 'ALL' ? 'Alto' : 'ALL')
+                              }
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                                calendarImpactFilter === 'Alto'
+                                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                  : 'bg-[#131314] text-[#c4c7c5] border-white/10 hover:text-white'
+                              }`}
+                            >
+                              <Icon name="flame" className="w-3.5 h-3.5 text-rose-400" />
+                              <span>{calendarImpactFilter === 'Alto' ? 'Solo Alto Impacto' : 'Todos'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[
+                            { id: 'ALL', label: 'Todas' },
+                            { id: 'USD', label: '🇺🇸 USD (USA)' },
+                            { id: 'GBP', label: '🇬🇧 GBP' },
+                            { id: 'JPY', label: '🇯🇵 JPY' },
+                            { id: 'AUD', label: '🇦🇺 AUD' },
+                            { id: 'CHF', label: '🇨🇭 CHF' }
+                          ].map((curr) => (
+                            <button
+                              key={curr.id}
+                              onClick={() => setCalendarCurrencyFilter(curr.id)}
+                              className={`px-3 py-1 rounded-full text-xs font-mono font-medium transition-colors cursor-pointer ${
+                                calendarCurrencyFilter === curr.id
+                                  ? 'bg-[#004a77] text-[#c2e7ff] border border-sky-400/30'
+                                  : 'bg-[#131314] text-[#c4c7c5] hover:bg-white/5 border border-white/5'
+                              }`}
+                            >
+                              {curr.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse">
+                            <thead>
+                              <tr className="border-b border-white/10 text-[11px] uppercase tracking-wider text-[#9aa0a6]">
+                                <th className="py-2.5 px-3">Hora</th>
+                                <th className="py-2.5 px-3">Divisa</th>
+                                <th className="py-2.5 px-3">Impacto</th>
+                                <th className="py-2.5 px-3">Evento</th>
+                                <th className="py-2.5 px-3 text-right">Previsión</th>
+                                <th className="py-2.5 px-3 text-right">Anterior</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-white/5 text-xs sm:text-sm">
+                              {filteredCalendar.length === 0 ? (
+                                <tr>
+                                  <td colSpan={6} className="py-6 text-center text-[#9aa0a6]">
+                                    Sin eventos para este filtro.
+                                  </td>
+                                </tr>
+                              ) : (
+                                filteredCalendar.map((ev) => (
+                                  <tr
+                                    key={ev.id}
+                                    className={`hover:bg-white/5 transition-colors ${
+                                      ev.currency === 'USD' ? 'bg-sky-500/5' : ''
+                                    }`}
+                                  >
+                                    <td className="py-3 px-3 font-mono text-[#c4c7c5]">{ev.time}</td>
+                                    <td className="py-3 px-3">
+                                      <span
+                                        className={`px-2.5 py-0.5 rounded-full font-mono font-semibold text-xs ${
+                                          ev.currency === 'USD'
+                                            ? 'bg-sky-500/20 text-sky-200 border border-sky-400/30'
+                                            : 'bg-[#131314] text-white'
+                                        }`}
+                                      >
+                                        {ev.currency === 'USD' ? 'USD • USA' : ev.currency}
+                                      </span>
+                                    </td>
+                                    <td className="py-3 px-3">
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
+                                          ev.impact === 'Alto'
+                                            ? 'bg-rose-500/15 text-rose-300'
+                                            : 'bg-amber-500/15 text-amber-300'
+                                        }`}
+                                      >
+                                        <Icon name="shield-alert" className="w-3 h-3" />
+                                        {ev.impact}
+                                      </span>
+                                    </td>
+                                    <td className="py-3 px-3 text-[#e3e3e3]">{ev.event}</td>
+                                    <td className="py-3 px-3 font-mono text-right text-emerald-400">
+                                      {ev.forecast}
+                                    </td>
+                                    <td className="py-3 px-3 font-mono text-right text-[#9aa0a6]">
+                                      {ev.previous}
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </section>
+
+                      {/* 2. DESPUÉS: INFORME EJECUTIVO + VOLUMEN DE CADA PAR */}
+                      <div className="bg-[#1e1f20] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-medium">
+                            <Icon name="sparkles" className="w-3.5 h-3.5" />
+                            Informe • {briefing.riskSentiment}
+                          </span>
+                          <span className="text-xs text-[#9aa0a6]">{briefing.timestamp}</span>
+                        </div>
+
+                        <p className="text-sm sm:text-[15px] text-[#e3e3e3] leading-7">
+                          {briefing.executiveSummary}
+                        </p>
+
+                        <div className="pt-3 border-t border-white/10">
+                          <div className="flex items-center justify-between mb-2.5">
+                            <span className="text-xs font-medium text-[#c4c7c5] flex items-center gap-1.5">
+                              <Icon name="bar-chart-3" className="w-3.5 h-3.5 text-emerald-400" />
+                              Volumen por Par (clic para resaltar)
+                            </span>
+                            {highlightedCurrency && (
+                              <button
+                                onClick={() => setHighlightedCurrency(null)}
+                                className="text-xs text-amber-300 hover:underline cursor-pointer"
+                              >
+                                Quitar filtro ({highlightedCurrency})
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                            {pairVolumeEntries.map((item) => {
+                              const primaryCurr = item.currencies[0];
+                              const isSelected = highlightedCurrency === primaryCurr;
+                              return (
+                                <button
+                                  key={item.id}
+                                  onClick={() => setHighlightedCurrency(isSelected ? null : primaryCurr)}
+                                  className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-[#004a77]/45 border-sky-400/50'
+                                      : 'bg-[#131314] border-white/10 hover:border-white/25'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between text-xs mb-1">
+                                    <span className="font-mono font-bold text-white">{item.label}</span>
+                                    <span className="font-mono text-emerald-300">
+                                      {item.volumeLabel} ({item.score}%)
+                                    </span>
+                                  </div>
+                                  <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden mb-1.5">
+                                    <div
+                                      className={`h-full rounded-full ${
+                                        item.score >= 75
+                                          ? 'bg-emerald-400'
+                                          : item.score >= 55
+                                          ? 'bg-sky-400'
+                                          : 'bg-amber-400'
+                                      }`}
+                                      style={{ width: `${item.score}%` }}
+                                    />
+                                  </div>
+                                  <span className="block text-[11px] text-[#9aa0a6] truncate">
+                                    {item.sessionNote}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 3. TARJETAS DE PROYECCIÓN DE LOS 4 PARES */}
+                      <div className="space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h2 className="text-sm font-medium uppercase tracking-wider text-[#9aa0a6] flex items-center gap-2">
+                            <Icon name="layers" className="w-4 h-4 text-emerald-400" />
+                            <span>Proyecciones por Par • GBP/JPY • GBP/AUD • AUD/JPY • AUD/CHF</span>
+                          </h2>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {PAIRS_CONFIG.map((pairObj) => {
+                            const data = briefing.pairs[pairObj.id];
+                            if (!data) return null;
+
+                            const isHighlightedByCurrency =
+                              !highlightedCurrency ||
+                              highlightedCurrency === 'USD' ||
+                              pairObj.currencies.includes(highlightedCurrency);
+                            const isHighlightedBySession =
+                              !selectedSessionInspect || pairObj.peakSessions.includes(selectedSessionInspect);
+                            const isDimmed = !isHighlightedByCurrency || !isHighlightedBySession;
+
+                            return (
+                              <div
+                                key={pairObj.id}
+                                className={`bg-[#1e1f20] border rounded-3xl p-5 transition-all flex flex-col justify-between ${
+                                  isDimmed
+                                    ? 'border-white/5 opacity-40'
+                                    : 'border-white/10 hover:border-emerald-400/40'
+                                }`}
+                              >
+                                <div className="space-y-3">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div>
+                                      <div className="flex items-center gap-2">
+                                        <h3 className="text-lg font-mono font-bold text-white">{pairObj.label}</h3>
+                                        {getBiasBadge(data.bias)}
+                                      </div>
+                                      <p className="text-xs text-[#9aa0a6] mt-0.5">{pairObj.baseName}</p>
+                                    </div>
+                                    <div className="text-right">
+                                      <span className="text-[11px] text-[#9aa0a6] block">Confianza</span>
+                                      <span className="text-base font-mono font-bold text-white">
+                                        {data.confidence}%
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="bg-[#131314] border border-white/5 rounded-2xl p-3 text-xs text-[#e3e3e3] leading-relaxed">
+                                    <span className="text-emerald-400 font-semibold block mb-1">
+                                      Macro &amp; Bancos Centrales
+                                    </span>
+                                    {data.macroDrivers}
+                                  </div>
+
+                                  <div className="bg-[#131314] border border-white/5 rounded-2xl p-3 text-xs text-[#c4c7c5] leading-relaxed">
+                                    <span className="text-sky-400 font-semibold block mb-1">
+                                      TradingView, ForexFactory &amp; Investing
+                                    </span>
+                                    {data.platformConsensus}
+                                  </div>
+
+                                  <p className="text-xs sm:text-sm text-[#e3e3e3] leading-relaxed">
+                                    <strong className="text-white">Proyección:</strong> {data.projection}
+                                  </p>
+                                </div>
+
+                                <div className="mt-4 pt-3 border-t border-white/10 space-y-3">
+                                  <div className="flex items-start gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/20 rounded-2xl px-3 py-2">
+                                    <Icon name="alert-triangle" className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                                    <span>
+                                      <strong>24h:</strong> {data.next24hAlert}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-2">
+                                    <button
+                                      onClick={() => {
+                                        setModalTab('macro');
+                                        setSelectedPairDetail({ ...pairObj, ...data });
+                                      }}
+                                      className="text-xs text-[#c4c7c5] hover:text-white underline underline-offset-4 cursor-pointer"
+                                    >
+                                      Ver detalle
+                                    </button>
+
+                                    <button
+                                      onClick={() => {
+                                        setChartPair(pairObj.tvSymbol);
+                                        setNewTrade((prev) => ({
+                                          ...prev,
+                                          pair: pairObj.label,
+                                          direction: data.bias.toLowerCase().includes('bajista') ? 'Venta' : 'Compra'
+                                        }));
+                                        setActiveTab('practice');
+                                      }}
+                                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2b2c2f] hover:bg-[#383a3e] text-emerald-300 text-xs font-medium border border-white/10 transition-colors cursor-pointer"
+                                    >
+                                      <span>Gráfico + Brushes</span>
+                                      <Icon name="external-link" className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* PESTAÑA DE LABORATORIO DE PRÁCTICA */
+                <div className="space-y-6">
+                  <div className="bg-[#1e1f20] border border-white/10 rounded-3xl p-4 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-[#9aa0a6] mr-1">Par:</span>
+                      {PAIRS_CONFIG.map((p) => (
+                        <button
+                          key={p.id}
+                          onClick={() => {
+                            setChartPair(p.tvSymbol);
+                            setNewTrade((prev) => ({ ...prev, pair: p.label }));
+                            setRiskCalc((prev) => ({ ...prev, pair: p.id }));
+                          }}
+                          className={`px-3.5 py-1.5 rounded-full text-xs font-mono font-semibold transition-colors cursor-pointer ${
+                            chartPair === p.tvSymbol
+                              ? 'bg-[#004a77] text-[#c2e7ff] border border-sky-400/30'
+                              : 'bg-[#131314] text-[#c4c7c5] hover:bg-white/5'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs text-[#9aa0a6] mr-1">Temporalidad:</span>
+                      {[
+                        { label: '15m', val: '15' },
+                        { label: '1H', val: '60' },
+                        { label: '4H', val: '240' },
+                        { label: '1D', val: 'D' }
+                      ].map((tf) => (
+                        <button
+                          key={tf.val}
+                          onClick={() => setChartInterval(tf.val)}
+                          className={`px-3 py-1 rounded-full text-xs font-mono transition-colors cursor-pointer ${
+                            chartInterval === tf.val
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                              : 'bg-[#131314] text-[#9aa0a6] hover:text-white'
+                          }`}
+                        >
+                          {tf.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div className="lg:col-span-2 space-y-4">
+                      {PAIRS_CONFIG.map((p) => (
+                        <TradingViewChartWidget
+                          key={p.tvSymbol}
+                          symbol={p.tvSymbol}
+                          interval={chartInterval}
+                          isActive={chartPair === p.tvSymbol}
+                        />
+                      ))}
+                    </div>
+
+                    <div className="space-y-5">
+                      <form
+                        onSubmit={handleAddJournalEntry}
+                        className="bg-[#1e1f20] border border-white/10 rounded-3xl p-5 space-y-3"
+                      >
+                        <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                          <h3 className="text-sm font-medium text-white flex items-center gap-2">
+                            <Icon name="plus" className="w-4 h-4 text-emerald-400" />
+                            <span>Guardar Setup en Bitácora</span>
+                          </h3>
+                          <span className="text-xs font-mono text-[#9aa0a6]">{newTrade.pair}</span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Par</label>
+                            <select
+                              value={newTrade.pair}
+                              onChange={(e) => setNewTrade({ ...newTrade, pair: e.target.value })}
+                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white"
+                            >
+                              {PAIRS_CONFIG.map((p) => (
+                                <option key={p.id} value={p.label}>
+                                  {p.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Dirección</label>
+                            <select
+                              value={newTrade.direction}
+                              onChange={(e) => setNewTrade({ ...newTrade, direction: e.target.value })}
+                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white"
+                            >
+                              <option value="Compra">Compra (Long)</option>
+                              <option value="Venta">Venta (Short)</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Entrada</label>
+                            <input
+                              type="text"
+                              required
+                              placeholder="194.50"
+                              value={newTrade.entry}
+                              onChange={(e) => setNewTrade({ ...newTrade, entry: e.target.value })}
+                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Stop Loss</label>
+                            <input
+                              type="text"
+                              placeholder="194.10"
+                              value={newTrade.sl}
+                              onChange={(e) => setNewTrade({ ...newTrade, sl: e.target.value })}
+                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Take Profit</label>
+                            <input
+                              type="text"
+                              placeholder="195.30"
+                              value={newTrade.tp}
+                              onChange={(e) => setNewTrade({ ...newTrade, tp: e.target.value })}
+                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] text-[#9aa0a6] mb-1">Estado</label>
+                          <select
+                            value={newTrade.result}
+                            onChange={(e) => setNewTrade({ ...newTrade, result: e.target.value })}
+                            className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white"
+                          >
+                            <option value="Pendiente">Pendiente</option>
+                            <option value="Ganada">Ganada</option>
+                            <option value="Perdida">Perdida</option>
+                            <option value="Breakeven">Breakeven</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] text-[#9aa0a6] mb-1">Notas</label>
+                          <textarea
+                            rows={2}
+                            placeholder="Zona marcada con Brush..."
+                            value={newTrade.notes}
+                            onChange={(e) => setNewTrade({ ...newTrade, notes: e.target.value })}
+                            className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white"
+                          />
+                        </div>
+
+                        <button
+                          type="submit"
+                          className="w-full py-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#090d16] text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          Registrar Operación
+                        </button>
+                      </form>
+
+                      <div className="bg-[#1e1f20] border border-white/10 rounded-3xl p-5 space-y-3">
+                        <div className="flex items-center gap-2 border-b border-white/10 pb-2">
+                          <Icon name="calculator" className="w-4 h-4 text-sky-400" />
+                          <h3 className="text-sm font-medium text-white">Calculadora de Lotaje</h3>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Balance ($)</label>
+                            <input
+                              type="number"
+                              value={riskCalc.balance}
+                              onChange={(e) => setRiskCalc({ ...riskCalc, balance: e.target.value })}
+                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Riesgo (%)</label>
+                            <input
+                              type="number"
+                              step="0.25"
+                              value={riskCalc.riskPercent}
+                              onChange={(e) => setRiskCalc({ ...riskCalc, riskPercent: e.target.value })}
+                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Stop Loss (Pips)</label>
+                            <input
+                              type="number"
+                              value={riskCalc.stopLossPips}
+                              onChange={(e) => setRiskCalc({ ...riskCalc, stopLossPips: e.target.value })}
+                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Par</label>
+                            <select
+                              value={riskCalc.pair}
+                              onChange={(e) => setRiskCalc({ ...riskCalc, pair: e.target.value })}
+                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
+                            >
+                              {PAIRS_CONFIG.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="bg-[#131314] border border-white/10 rounded-2xl p-3 flex items-center justify-between">
+                          <div>
+                            <span className="text-[11px] text-[#9aa0a6] block">Riesgo</span>
+                            <span className="text-sm font-mono font-bold text-rose-400">
+                              ${calculatedLotSize.riskMoney}
+                            </span>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[11px] text-[#9aa0a6] block">Lotaje</span>
+                            <span className="text-base font-mono font-bold text-emerald-400">
+                              {calculatedLotSize.lots} Lotes
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* BITÁCORA */}
+                  <section className="bg-[#1e1f20] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <Icon name="award" className="w-5 h-5 text-emerald-400" />
+                        <h3 className="text-base font-medium text-white">Bitácora de Práctica</h3>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Icon name="filter" className="w-3.5 h-3.5 text-[#9aa0a6]" />
+                        <select
+                          value={journalPairFilter}
+                          onChange={(e) => setJournalPairFilter(e.target.value)}
+                          className="bg-[#131314] border border-white/10 rounded-full px-3 py-1 text-xs text-[#e3e3e3]"
+                        >
+                          <option value="ALL">Todos los pares</option>
+                          {PAIRS_CONFIG.map((p) => (
+                            <option key={p.id} value={p.label}>
+                              {p.label}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={journalResultFilter}
+                          onChange={(e) => setJournalResultFilter(e.target.value)}
+                          className="bg-[#131314] border border-white/10 rounded-full px-3 py-1 text-xs text-[#e3e3e3]"
+                        >
+                          <option value="ALL">Todos los estados</option>
+                          <option value="Pendiente">Pendiente</option>
+                          <option value="Ganada">Ganada</option>
+                          <option value="Perdida">Perdida</option>
+                          <option value="Breakeven">Breakeven</option>
+                        </select>
+                        <span className="px-3 py-1 rounded-full bg-[#131314] text-xs font-mono text-emerald-300">
+                          Efectividad: <strong>{journalStats.winRate}%</strong>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-white/10 text-[11px] uppercase tracking-wider text-[#9aa0a6]">
+                            <th className="py-2.5 px-3">Fecha</th>
+                            <th className="py-2.5 px-3">Par</th>
+                            <th className="py-2.5 px-3">Dirección</th>
+                            <th className="py-2.5 px-3">E / SL / TP</th>
+                            <th className="py-2.5 px-3">Notas</th>
+                            <th className="py-2.5 px-3">Resultado</th>
+                            <th className="py-2.5 px-3 text-right">Acción</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/5 text-xs sm:text-sm">
+                          {filteredJournalEntries.map((item) => (
+                            <tr key={item.id} className="hover:bg-white/5">
+                              <td className="py-3 px-3 text-xs text-[#9aa0a6]">{item.date}</td>
+                              <td className="py-3 px-3 font-mono font-bold text-white">{item.pair}</td>
+                              <td className="py-3 px-3">
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                                    item.direction === 'Compra'
+                                      ? 'bg-emerald-500/15 text-emerald-300'
+                                      : 'bg-rose-500/15 text-rose-300'
+                                  }`}
+                                >
+                                  {item.direction}
+                                </span>
+                              </td>
+                              <td className="py-3 px-3 font-mono text-xs text-[#c4c7c5]">
+                                {item.entry} / {item.sl || '-'} / {item.tp || '-'}
+                              </td>
+                              <td className="py-3 px-3 text-xs text-[#c4c7c5] max-w-xs truncate">{item.notes}</td>
+                              <td className="py-3 px-3">
+                                <select
+                                  value={item.result}
+                                  onChange={(e) => handleUpdateTradeResult(item.id, e.target.value)}
+                                  className="bg-[#131314] border border-white/10 rounded-xl px-2 py-1 text-xs text-white"
+                                >
+                                  <option value="Pendiente">Pendiente</option>
+                                  <option value="Ganada">Ganada</option>
+                                  <option value="Perdida">Perdida</option>
+                                  <option value="Breakeven">Breakeven</option>
+                                </select>
+                              </td>
+                              <td className="py-3 px-3 text-right">
+                                <button
+                                  onClick={() => handleDeleteTrade(item.id)}
+                                  className="text-[#9aa0a6] hover:text-rose-400 p-1 cursor-pointer"
+                                >
+                                  <Icon name="trash-2" className="w-4 h-4" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                </div>
+              )}
+            </main>
+
+            {/* COMPOSER INFERIOR */}
+            <div className="sticky bottom-0 z-20 bg-gradient-to-t from-[#131314] via-[#131314]/95 to-transparent pt-3 pb-4 px-4 sm:px-6">
+              <form
+                onSubmit={handleQuickPromptSubmit}
+                className="max-w-3xl mx-auto flex items-center gap-2 bg-[#1e1f20] border border-white/10 focus-within:border-emerald-400/50 rounded-full px-4 py-2 shadow-2xl"
+              >
+                <Icon name="sparkles" className="w-4 h-4 text-emerald-400 shrink-0" />
+                <input
+                  type="text"
+                  value={quickPromptInput}
+                  onChange={(e) => setQuickPromptInput(e.target.value)}
+                  placeholder="Filtrar noticias de USA (USD), abrir gráfico con brushes o configurar horario/API..."
+                  className="flex-1 bg-transparent text-xs sm:text-sm text-[#e3e3e3] placeholder:text-[#9aa0a6] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="p-2 rounded-full bg-[#2b2c2f] hover:bg-emerald-500 hover:text-[#090d16] text-[#e3e3e3] transition-colors cursor-pointer"
+                  title="Ejecutar comando"
+                >
+                  <Icon name="send" className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            </div>
+          </div>
+
+          {/* MODAL DE PROGRAMACIÓN LUN–VIE + API KEY */}
+          {isScheduleModalOpen && (
+            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-[#1e1f20] border border-white/10 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <div className="flex items-center gap-2">
+                    <Icon name="sliders" className="w-5 h-5 text-emerald-400" />
+                    <h3 className="text-base font-medium text-white">Programación Lun–Vie y Conexión</h3>
+                  </div>
+                  <button
+                    onClick={() => setIsScheduleModalOpen(false)}
+                    className="text-[#9aa0a6] hover:text-white cursor-pointer"
+                  >
+                    <Icon name="x-circle" className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-4 text-sm">
+                  <div className="flex items-center justify-between bg-[#131314] p-3.5 rounded-2xl border border-white/10">
+                    <div>
+                      <span className="font-medium text-white block">Activar Informe Automático</span>
+                      <span className="text-xs text-[#9aa0a6]">Solo de Lunes a Viernes</span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={scheduleConfig.enabled}
+                      onChange={(e) => setScheduleConfig({ ...scheduleConfig, enabled: e.target.checked })}
+                      className="w-5 h-5 accent-emerald-400 cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-[#9aa0a6] mb-1.5">Hora Exacta (HH:MM)</label>
+                    <input
+                      type="time"
+                      value={scheduleConfig.time}
+                      onChange={(e) => setScheduleConfig({ ...scheduleConfig, time: e.target.value })}
+                      className="w-full bg-[#131314] border border-white/10 rounded-2xl px-3.5 py-2.5 text-base font-mono text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-[#9aa0a6] mb-1.5">Zona Horaria</label>
+                    <select
+                      value={scheduleConfig.timezone}
+                      onChange={(e) => setScheduleConfig({ ...scheduleConfig, timezone: e.target.value })}
+                      className="w-full bg-[#131314] border border-white/10 rounded-2xl px-3.5 py-2.5 text-sm text-white"
+                    >
+                      {TIMEZONES.map((tz) => (
+                        <option key={tz.value} value={tz.value}>
+                          {tz.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-[#9aa0a6] mb-1.5">
+                      Gemini API Key (Para búsqueda diaria en vivo)
+                    </label>
+                    <input
+                      type="password"
+                      placeholder="AIzaSy..."
+                      value={apiKeyInput}
+                      onChange={(e) => setApiKeyInput(e.target.value)}
+                      className="w-full bg-[#131314] border border-white/10 rounded-2xl px-3.5 py-2 text-xs font-mono text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-2">
+                  <button
+                    onClick={() => setIsScheduleModalOpen(false)}
+                    className="px-5 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#090d16] text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    Guardar
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MODAL DE DETALLE POR PAR */}
+          {selectedPairDetail && (
+            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-[#1e1f20] border border-white/10 rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <div className="flex items-center gap-3">
+                    <h3 className="text-xl font-mono font-bold text-white">{selectedPairDetail.label}</h3>
+                    {getBiasBadge(selectedPairDetail.bias)}
+                    <span className="text-xs font-mono text-[#9aa0a6]">
+                      Confianza: {selectedPairDetail.confidence}%
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setSelectedPairDetail(null)}
+                    className="text-[#9aa0a6] hover:text-white cursor-pointer"
+                  >
+                    <Icon name="x-circle" className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {[
+                    { id: 'macro', label: 'Macro & Bancos Centrales' },
+                    { id: 'consensus', label: 'Consenso Plataformas' },
+                    { id: 'levels', label: 'Proyección' }
+                  ].map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => setModalTab(t.id)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                        modalTab === t.id
+                          ? 'bg-[#004a77] text-[#c2e7ff]'
+                          : 'bg-[#131314] text-[#9aa0a6] hover:text-white'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-4 text-sm">
+                  {modalTab === 'macro' && (
+                    <p className="text-[#e3e3e3] leading-relaxed bg-[#131314] p-4 rounded-2xl border border-white/5">
+                      {selectedPairDetail.macroDrivers}
+                    </p>
+                  )}
+                  {modalTab === 'consensus' && (
+                    <p className="text-[#e3e3e3] leading-relaxed bg-[#131314] p-4 rounded-2xl border border-white/5">
+                      {selectedPairDetail.platformConsensus}
+                    </p>
+                  )}
+                  {modalTab === 'levels' && (
+                    <div className="space-y-3">
+                      <p className="text-[#e3e3e3] leading-relaxed bg-[#131314] p-4 rounded-2xl border border-white/5">
+                        {selectedPairDetail.projection}
+                      </p>
+                      {selectedPairDetail.keyLevels && (
+                        <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-2xl p-3 text-xs text-emerald-200">
+                          <strong>Zonas Clave:</strong> {selectedPairDetail.keyLevels}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                    <div className="flex flex-wrap gap-1.5">
+                      {(selectedPairDetail.sources || []).map((src) => (
+                        <span
+                          key={src}
+                          className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#131314] text-[#c4c7c5]"
+                        >
+                          {src}
+                        </span>
+                      ))}
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        setChartPair(selectedPairDetail.tvSymbol);
+                        setNewTrade((prev) => ({
+                          ...prev,
+                          pair: selectedPairDetail.label,
+                          direction: selectedPairDetail.bias.toLowerCase().includes('bajista') ? 'Venta' : 'Compra',
+                          notes: `Setup basado en informe (${selectedPairDetail.bias}).`
+                        }));
+                        setSelectedPairDetail(null);
+                        setActiveTab('practice');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#090d16] text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <Icon name="send" className="w-3.5 h-3.5" />
+                      <span>Ir a Práctica</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
