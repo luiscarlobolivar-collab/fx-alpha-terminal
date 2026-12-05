@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FX Alpha Terminal — Inteligencia Forex &amp; Práctica</title>
+  <title>FX Alpha Terminal — Inteligencia Forex &amp; Gráficos</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Fonts: Inter & JetBrains Mono -->
@@ -58,7 +58,7 @@
   <div id="root"></div>
 
   <script type="text/babel">
-    const { useState, useEffect, useRef, useMemo } = React;
+    const { useState, useEffect, useRef } = React;
 
     // ============================================================================
     // COMPONENTE DE ICONOS LUCIDE COMPATIBLE CON UN SOLO ARCHIVO HTML
@@ -84,7 +84,6 @@
         id: 'GBPJPY',
         label: 'GBP/JPY',
         tvSymbol: 'OANDA:GBPJPY',
-        pipValuePerLot: 6.5,
         baseName: 'Libra Esterlina / Yen Japonés',
         currencies: ['GBP', 'JPY'],
         peakSessions: ['Tokio', 'Londres', 'Nueva York']
@@ -93,7 +92,6 @@
         id: 'GBPAUD',
         label: 'GBP/AUD',
         tvSymbol: 'OANDA:GBPAUD',
-        pipValuePerLot: 6.6,
         baseName: 'Libra Esterlina / Dólar Australiano',
         currencies: ['GBP', 'AUD'],
         peakSessions: ['Sídney', 'Londres', 'Nueva York']
@@ -102,7 +100,6 @@
         id: 'AUDJPY',
         label: 'AUD/JPY',
         tvSymbol: 'OANDA:AUDJPY',
-        pipValuePerLot: 6.5,
         baseName: 'Dólar Australiano / Yen Japonés',
         currencies: ['AUD', 'JPY'],
         peakSessions: ['Sídney', 'Tokio', 'Nueva York']
@@ -111,7 +108,6 @@
         id: 'AUDCHF',
         label: 'AUD/CHF',
         tvSymbol: 'OANDA:AUDCHF',
-        pipValuePerLot: 11.2,
         baseName: 'Dólar Australiano / Franco Suizo',
         currencies: ['AUD', 'CHF'],
         peakSessions: ['Sídney', 'Londres', 'Nueva York']
@@ -305,10 +301,45 @@
     };
 
     // ============================================================================
-    // WIDGET DE TRADINGVIEW CON BRUSHES HABILITADO Y SIN DUPLICAR VOLUMEN
+    // WIDGET DE TRADINGVIEW SIN VOLUMEN Y CON GUARDADO DE HERRAMIENTAS POR PAR
     // ============================================================================
-    const TradingViewChartWidget = ({ symbol, interval, isActive = true }) => {
+    const STORAGE_DRAWINGS_KEY = 'fx_alpha_tv_drawings_v1';
+
+    const loadSavedChartState = (symbol) => {
+      try {
+        const raw = localStorage.getItem(STORAGE_DRAWINGS_KEY);
+        const map = raw ? JSON.parse(raw) : {};
+        return map[symbol] || null;
+      } catch {
+        return null;
+      }
+    };
+
+    const persistChartState = (symbol, payload) => {
+      try {
+        const raw = localStorage.getItem(STORAGE_DRAWINGS_KEY);
+        const map = raw ? JSON.parse(raw) : {};
+        map[symbol] = {
+          ...(map[symbol] || {}),
+          ...payload,
+          updatedAt: new Date().toISOString()
+        };
+        localStorage.setItem(STORAGE_DRAWINGS_KEY, JSON.stringify(map));
+      } catch {}
+    };
+
+    const TradingViewChartWidget = ({ symbol, isActive = true }) => {
       const containerRef = useRef(null);
+      const [savedNote, setSavedNote] = useState(() => {
+        const existing = loadSavedChartState(symbol);
+        return existing?.note || '';
+      });
+      const [saveBanner, setSaveBanner] = useState('');
+
+      useEffect(() => {
+        const existing = loadSavedChartState(symbol);
+        setSavedNote(existing?.note || '');
+      }, [symbol]);
 
       useEffect(() => {
         const container = containerRef.current;
@@ -326,10 +357,11 @@
         script.type = 'text/javascript';
         script.async = true;
 
+        // Sin estudio de Volumen y con barra lateral de herramientas habilitada
         script.innerHTML = JSON.stringify({
           autosize: true,
           symbol: symbol,
-          interval: interval,
+          interval: '60',
           timezone: 'America/Caracas',
           theme: 'dark',
           style: '1',
@@ -341,7 +373,7 @@
           withdateranges: true,
           save_image: true,
           calendar: false,
-          studies: ['Volume@tv-basicstudies'],
+          studies: [],
           support_host: 'https://www.tradingview.com'
         });
 
@@ -351,26 +383,69 @@
         return () => {
           if (container) container.innerHTML = '';
         };
-      }, [symbol, interval]);
+      }, [symbol]);
+
+      const handleSaveDrawingState = () => {
+        persistChartState(symbol, {
+          symbol,
+          note: savedNote
+        });
+        setSaveBanner(`Herramientas y marcas guardadas para ${symbol}`);
+        setTimeout(() => setSaveBanner(''), 3500);
+      };
+
+      const handleClearDrawingState = () => {
+        try {
+          const raw = localStorage.getItem(STORAGE_DRAWINGS_KEY);
+          const map = raw ? JSON.parse(raw) : {};
+          delete map[symbol];
+          localStorage.setItem(STORAGE_DRAWINGS_KEY, JSON.stringify(map));
+          setSavedNote('');
+          setSaveBanner(`Marcas guardadas limpiadas para ${symbol}`);
+          setTimeout(() => setSaveBanner(''), 3500);
+        } catch {}
+      };
 
       return (
         <div
           className={`${
             isActive ? 'flex' : 'hidden'
-          } flex-col w-full h-[560px] bg-[#111827] border border-white/10 rounded-3xl overflow-hidden shadow-xl`}
+          } flex-col w-full h-[78vh] min-h-[620px] bg-[#111827] border border-white/10 rounded-3xl overflow-hidden shadow-xl`}
         >
           <div ref={containerRef} className="tradingview-widget-container flex-1 w-full" />
-          <div className="px-4 py-2.5 bg-[#0b0f19] border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-            <div className="flex items-center gap-2">
+
+          <div className="px-4 py-3 bg-[#0b0f19] border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-300">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
               <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>
-                Herramientas activas: Usa la barra lateral izquierda para seleccionar{' '}
-                <strong className="text-slate-200">Pincel (Brush)</strong>, líneas de tendencia o zonas.
+              <span className="text-slate-400">
+                Herramientas y niveles ({symbol}):
               </span>
+              <input
+                type="text"
+                value={savedNote}
+                onChange={(e) => setSavedNote(e.target.value)}
+                placeholder="Anota tus líneas/zonas o niveles trazados en este par para conservarlos..."
+                className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl bg-[#131826] border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400/50"
+              />
             </div>
-            <span className="text-sky-400/90 font-medium">
-              Sesión activa: tus dibujos se conservan mientras cambias entre los 4 pares sin recargar la página.
-            </span>
+
+            <div className="flex items-center gap-2">
+              {saveBanner && <span className="text-emerald-300 font-medium">{saveBanner}</span>}
+              <button
+                type="button"
+                onClick={handleSaveDrawingState}
+                className="px-3 py-1.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/30 font-medium transition"
+              >
+                Guardar Herramientas
+              </button>
+              <button
+                type="button"
+                onClick={handleClearDrawingState}
+                className="px-3 py-1.5 rounded-full bg-[#1a2030] hover:bg-[#232b40] text-slate-300 border border-white/10 transition"
+              >
+                Limpiar
+              </button>
+            </div>
           </div>
         </div>
       );
@@ -380,7 +455,8 @@
     // APLICACIÓN PRINCIPAL: FX ALPHA TERMINAL
     // ============================================================================
     function App() {
-      const [activeTab, setActiveTab] = useState('dashboard');
+      // Calendario Macro primero por defecto
+      const [activeTab, setActiveTab] = useState('calendar');
       const [sidebarOpen, setSidebarOpen] = useState(true);
       const [quickPromptInput, setQuickPromptInput] = useState('');
 
@@ -438,62 +514,19 @@
       const [countdownText, setCountdownText] = useState('');
       const [activeSessions, setActiveSessions] = useState([]);
 
-      const [chartPair, setChartPair] = useState('OANDA:GBPJPY');
-      const [chartInterval, setChartInterval] = useState('60');
-
-      const [journalEntries, setJournalEntries] = useState(() => {
+      const [chartPair, setChartPair] = useState(() => {
         try {
-          const saved = localStorage.getItem('fx_alpha_journal_web_v1');
-          return saved
-            ? JSON.parse(saved)
-            : [
-                {
-                  id: 'tr-1',
-                  date: 'Hoy, 08:15',
-                  pair: 'GBP/JPY',
-                  direction: 'Compra',
-                  entry: '194.250',
-                  sl: '193.850',
-                  tp: '195.100',
-                  result: 'Ganada',
-                  notes: 'Ruptura de rango asiático confirmada con sesgo alcista del informe matutino.'
-                },
-                {
-                  id: 'tr-2',
-                  date: 'Ayer, 10:30',
-                  pair: 'AUD/JPY',
-                  direction: 'Compra',
-                  entry: '99.400',
-                  sl: '99.100',
-                  tp: '100.050',
-                  result: 'Ganada',
-                  notes: 'Continuidad tras datos de empleo en Australia y apetito Risk-On.'
-                }
-              ];
+          return localStorage.getItem('fx_alpha_selected_chart_pair') || 'OANDA:GBPJPY';
         } catch {
-          return [];
+          return 'OANDA:GBPJPY';
         }
       });
 
-      const [journalPairFilter, setJournalPairFilter] = useState('ALL');
-      const [journalResultFilter, setJournalResultFilter] = useState('ALL');
-
-      const [newTrade, setNewTrade] = useState({
-        pair: 'GBP/JPY',
-        direction: 'Compra',
-        entry: '',
-        sl: '',
-        tp: '',
-        result: 'Pendiente',
-        notes: ''
-      });
-
-      const [riskCalc, setRiskCalc] = useState({
-        balance: 10000,
-        riskPercent: 1,
-        stopLossPips: 30,
-        pair: 'GBPJPY'
-      });
+      useEffect(() => {
+        try {
+          localStorage.setItem('fx_alpha_selected_chart_pair', chartPair);
+        } catch {}
+      }, [chartPair]);
 
       useEffect(() => {
         try {
@@ -506,12 +539,6 @@
           localStorage.setItem('fx_alpha_schedule_web_v1', JSON.stringify(scheduleConfig));
         } catch {}
       }, [scheduleConfig]);
-
-      useEffect(() => {
-        try {
-          localStorage.setItem('fx_alpha_journal_web_v1', JSON.stringify(journalEntries));
-        } catch {}
-      }, [journalEntries]);
 
       useEffect(() => {
         try {
@@ -563,7 +590,7 @@
             { "time": "HH:MM", "currency": "USD", "impact": "Alto", "event": "Noticia macro EE. UU. en español", "forecast": "Est.", "previous": "Ant." },
             { "time": "HH:MM", "currency": "GBP", "impact": "Alto", "event": "Nombre noticia GBP", "forecast": "Est.", "previous": "Ant." },
             { "time": "HH:MM", "currency": "JPY", "impact": "Alto", "event": "Nombre noticia JPY", "forecast": "Est.", "previous": "Ant." },
-            { "time": "HH:MM", "currency: "AUD", "impact": "Alto", "event": "Nombre noticia AUD", "forecast": "Est.", "previous": "Ant." },
+            { "time": "HH:MM", "currency": "AUD", "impact": "Alto", "event": "Nombre noticia AUD", "forecast": "Est.", "previous": "Ant." },
             { "time": "HH:MM", "currency": "CHF", "impact": "Alto", "event": "Nombre noticia CHF", "forecast": "Est.", "previous": "Ant." }
           ]
         }
@@ -633,7 +660,7 @@
         }
       };
 
-      // Reloj de sesiones y programador Lunes a Viernes (incluye actualización si ya pasó la hora hoy)
+      // Reloj de sesiones y programador Lunes a Viernes
       useEffect(() => {
         const updateClockAndScheduler = () => {
           const now = new Date();
@@ -689,10 +716,13 @@
             setCountdownText(formattedCountdown);
 
             const isWeekday = tzNow.getDay() >= 1 && tzNow.getDay() <= 5;
-            const todayKey = `${tzNow.getFullYear()}-${tzNow.getMonth() + 1}-${tzNow.getDate()}`;
+            const todayKey = `${tzNow.getFullYear()}-${String(tzNow.getMonth() + 1).padStart(2, '0')}-${String(
+              tzNow.getDate()
+            ).padStart(2, '0')}`;
             const targetMinutesTotal = targetHour * 60 + targetMinute;
             const nowMinutesTotal = tzNow.getHours() * 60 + tzNow.getMinutes();
 
+            // Ejecuta la actualización diaria (ej. 07:00 AM) de lunes a viernes una vez por día
             if (
               isWeekday &&
               nowMinutesTotal >= targetMinutesTotal &&
@@ -712,1122 +742,607 @@
         return () => clearInterval(timer);
       }, [scheduleConfig, isGenerating]);
 
-      const journalStats = useMemo(() => {
-        const closed = journalEntries.filter((t) => t.result === 'Ganada' || t.result === 'Perdida');
-        const wins = closed.filter((t) => t.result === 'Ganada').length;
-        const winRate = closed.length > 0 ? Math.round((wins / closed.length) * 100) : 0;
-        return { total: journalEntries.length, wins, losses: closed.length - wins, winRate };
-      }, [journalEntries]);
-
-      const calculatedLotSize = useMemo(() => {
-        const pairMeta = PAIRS_CONFIG.find((p) => p.id === riskCalc.pair) || PAIRS_CONFIG[0];
-        const riskMoney = (Number(riskCalc.balance) * Number(riskCalc.riskPercent)) / 100;
-        const slPips = Math.max(1, Number(riskCalc.stopLossPips));
-        const lots = riskMoney / (slPips * pairMeta.pipValuePerLot);
-        return { riskMoney: riskMoney.toFixed(2), lots: lots.toFixed(2) };
-      }, [riskCalc]);
-
-      const handleAddJournalEntry = (e) => {
-        e.preventDefault();
-        if (!newTrade.entry) return;
-        const entryObj = {
-          id: `tr-${Date.now()}`,
-          date: new Date().toLocaleString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
-          ...newTrade
-        };
-        setJournalEntries([entryObj, ...journalEntries]);
-        setNewTrade({ pair: newTrade.pair, direction: 'Compra', entry: '', sl: '', tp: '', result: 'Pendiente', notes: '' });
-      };
-
-      const handleDeleteTrade = (id) => {
-        setJournalEntries(journalEntries.filter((t) => t.id !== id));
-      };
-
-      const handleUpdateTradeResult = (id, result) => {
-        setJournalEntries(journalEntries.map((t) => (t.id === id ? { ...t, result } : t)));
-      };
-
-      const getBiasBadge = (bias) => {
-        const normalized = (bias || '').toLowerCase();
-        if (normalized.includes('alcista')) {
-          return (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-              <Icon name="trending-up" className="w-3.5 h-3.5" />
-              Alcista
-            </span>
-          );
-        }
-        if (normalized.includes('bajista')) {
-          return (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30">
-              <Icon name="trending-down" className="w-3.5 h-3.5" />
-              Bajista
-            </span>
-          );
-        }
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-            <Icon name="minus" className="w-3.5 h-3.5" />
-            Neutral
-          </span>
-        );
-      };
-
-      const filteredCalendar = useMemo(() => {
-        return briefing.calendar.filter((ev) => {
-          const matchCurrency = calendarCurrencyFilter === 'ALL' || ev.currency === calendarCurrencyFilter;
-          const matchImpact = calendarImpactFilter === 'ALL' || ev.impact === calendarImpactFilter;
-          const matchSearch =
-            !calendarSearch.trim() ||
-            ev.event.toLowerCase().includes(calendarSearch.toLowerCase()) ||
-            ev.currency.toLowerCase().includes(calendarSearch.toLowerCase());
-          return matchCurrency && matchImpact && matchSearch;
-        });
-      }, [briefing.calendar, calendarCurrencyFilter, calendarImpactFilter, calendarSearch]);
-
-      const filteredJournalEntries = useMemo(() => {
-        return journalEntries.filter((item) => {
-          const matchPair = journalPairFilter === 'ALL' || item.pair === journalPairFilter;
-          const matchResult = journalResultFilter === 'ALL' || item.result === journalResultFilter;
-          return matchPair && matchResult;
-        });
-      }, [journalEntries, journalPairFilter, journalResultFilter]);
-
-      const pairVolumeEntries = useMemo(() => {
-        const volMap = briefing.pairVolume || INITIAL_BRIEFING.pairVolume;
-        return PAIRS_CONFIG.map((p) => ({
-          ...p,
-          ...(volMap[p.id] || { volumeLabel: 'Moderado', score: 65, sessionNote: 'Liquidez de sesión' })
-        })).sort((a, b) => b.score - a.score);
-      }, [briefing.pairVolume]);
-
       const handleQuickPromptSubmit = (e) => {
         e.preventDefault();
-        const text = quickPromptInput.trim();
-        if (!text) return;
-        const lower = text.toLowerCase();
-        if (lower.includes('usa') || lower.includes('usd') || lower.includes('nfp') || lower.includes('ipc')) {
-          setActiveTab('dashboard');
-          setCalendarCurrencyFilter('USD');
-          setCalendarSearch(lower.includes('usa') || lower.includes('usd') ? '' : text);
-        } else if (lower.includes('practica') || lower.includes('gráfico') || lower.includes('grafico') || lower.includes('brush')) {
-          setActiveTab('practice');
-        } else if (lower.includes('horario') || lower.includes('hora') || lower.includes('viernes') || lower.includes('api')) {
-          setIsScheduleModalOpen(true);
+        const q = quickPromptInput.trim().toUpperCase();
+        if (!q) {
+          handleGenerateMorningBrief(false);
+          return;
+        }
+        const matchedPair = PAIRS_CONFIG.find(
+          (p) => q.includes(p.id) || q.includes(p.label.replace('/', '')) || q.includes(p.label)
+        );
+        if (matchedPair) {
+          setChartPair(matchedPair.tvSymbol);
+          setSelectedPairDetail(matchedPair);
+          setModalTab('macro');
+        } else if (q.includes('GRÁFICO') || q.includes('GRAFICO') || q.includes('CHART')) {
+          setActiveTab('charts');
+        } else if (q.includes('CALENDARIO') || q.includes('USD') || q.includes('NOTICIA')) {
+          setActiveTab('calendar');
         } else {
-          setActiveTab('dashboard');
-          setCalendarSearch(text);
+          handleGenerateMorningBrief(false);
         }
         setQuickPromptInput('');
       };
 
+      const filteredCalendar = briefing.calendar.filter((ev) => {
+        const matchCurrency = calendarCurrencyFilter === 'ALL' || ev.currency === calendarCurrencyFilter;
+        const matchImpact = calendarImpactFilter === 'ALL' || ev.impact === calendarImpactFilter;
+        const matchSearch =
+          !calendarSearch.trim() ||
+          ev.event.toLowerCase().includes(calendarSearch.toLowerCase()) ||
+          ev.currency.toLowerCase().includes(calendarSearch.toLowerCase());
+        return matchCurrency && matchImpact && matchSearch;
+      });
+
+      const getBiasBadge = (bias) => {
+        const normalized = (bias || '').toLowerCase();
+        if (normalized.includes('alcista') || normalized.includes('bull')) {
+          return {
+            text: 'Alcista',
+            cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+            icon: 'trending-up'
+          };
+        }
+        if (normalized.includes('bajista') || normalized.includes('bear')) {
+          return {
+            text: 'Bajista',
+            cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+            icon: 'trending-down'
+          };
+        }
+        return {
+          text: 'Neutral',
+          cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+          icon: 'minus'
+        };
+      };
+
+      const getImpactBadge = (impact) => {
+        if (impact === 'Alto') return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+        if (impact === 'Medio') return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+        return 'bg-slate-500/15 text-slate-300 border-slate-500/30';
+      };
+
+      const navItems = [
+        { id: 'calendar', label: 'Calendario Macro', icon: 'calendar-clock' },
+        { id: 'dashboard', label: 'Informe Matutino', icon: 'layout-dashboard' },
+        { id: 'charts', label: 'Gráficos TradingView', icon: 'candlestick-chart' }
+      ];
+
       return (
-        <div className="min-h-screen bg-[#131314] text-[#e3e3e3] font-sans flex overflow-x-hidden">
-          {/* BARRA LATERAL IZQUIERDA */}
-          <aside
-            className={`${
-              sidebarOpen ? 'w-72 translate-x-0' : 'w-0 -translate-x-full lg:w-0 lg:translate-x-0'
-            } shrink-0 bg-[#1e1f20] border-r border-white/10 transition-all duration-300 overflow-hidden flex flex-col justify-between`}
-          >
-            <div className="p-4 space-y-5 overflow-y-auto">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-500 to-cyan-400 flex items-center justify-center text-[#090d16] font-bold">
-                    <Icon name="sparkles" className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <span className="text-sm font-semibold text-white block leading-tight">FX Alpha</span>
-                    <span className="text-[11px] text-[#9aa0a6]">Asistente Forex • Lun–Vie</span>
-                  </div>
-                </div>
-              </div>
-
+        <div className="min-h-screen bg-[#131314] text-[#e3e3e3] flex flex-col">
+          {/* ====================================================================
+              BARRA SUPERIOR (ESTILO GEMINI DARK)
+          ==================================================================== */}
+          <header className="sticky top-0 z-30 h-16 bg-[#131314]/95 backdrop-blur border-b border-white/10 px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
               <button
-                onClick={() => handleGenerateMorningBrief(false)}
-                disabled={isGenerating}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-full bg-[#2b2c2f] hover:bg-[#37393d] text-sm font-medium text-[#e3e3e3] border border-white/10 transition-colors cursor-pointer"
+                type="button"
+                onClick={() => setSidebarOpen((prev) => !prev)}
+                className="p-2 rounded-full text-slate-300 hover:bg-[#1e1f22] transition"
+                title="Mostrar u ocultar menú lateral"
               >
-                <Icon
-                  name="refresh-cw"
-                  className={`w-4 h-4 text-emerald-400 ${isGenerating ? 'animate-spin' : ''}`}
-                />
-                <span>{isGenerating ? 'Actualizando...' : 'Actualizar Informe Hoy'}</span>
+                <Icon name="menu" className="w-5 h-5" />
               </button>
 
-              <div className="space-y-1">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-[#9aa0a6] px-2 mb-1.5">
-                  Espacios de Trabajo
-                </p>
-                <button
-                  onClick={() => setActiveTab('dashboard')}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-full text-sm transition-colors cursor-pointer ${
-                    activeTab === 'dashboard'
-                      ? 'bg-[#004a77]/50 text-[#c2e7ff] font-medium'
-                      : 'text-[#c4c7c5] hover:bg-white/5'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon name="message-square" className="w-4 h-4" />
-                    <span>Calendario e Informe</span>
-                  </span>
-                  <Icon name="chevron-right" className="w-4 h-4 opacity-60" />
-                </button>
-
-                <button
-                  onClick={() => setActiveTab('practice')}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-full text-sm transition-colors cursor-pointer ${
-                    activeTab === 'practice'
-                      ? 'bg-[#004a77]/50 text-[#c2e7ff] font-medium'
-                      : 'text-[#c4c7c5] hover:bg-white/5'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon name="book-open" className="w-4 h-4" />
-                    <span>Práctica y Brushes</span>
-                  </span>
-                  <Icon name="chevron-right" className="w-4 h-4 opacity-60" />
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-[#9aa0a6] px-2">
-                  Pares Monitoreados
-                </p>
-                {PAIRS_CONFIG.map((p) => {
-                  const pairInfo = briefing.pairs[p.id];
-                  return (
-                    <button
-                      key={p.id}
-                      onClick={() => {
-                        setModalTab('macro');
-                        setSelectedPairDetail({ ...p, ...pairInfo });
-                      }}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-[#131314]/60 hover:bg-white/5 border border-white/5 text-xs transition-colors cursor-pointer"
-                    >
-                      <span className="font-mono font-semibold text-white">{p.label}</span>
-                      <span
-                        className={`text-[11px] font-semibold ${
-                          (pairInfo?.bias || '').toLowerCase().includes('alcista')
-                            ? 'text-emerald-400'
-                            : (pairInfo?.bias || '').toLowerCase().includes('bajista')
-                            ? 'text-rose-400'
-                            : 'text-amber-400'
-                        }`}
-                      >
-                        {pairInfo?.bias || 'Neutral'} ({pairInfo?.confidence || 65}%)
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="p-3.5 border-t border-white/10 bg-[#18191a]">
-              <button
-                onClick={() => setIsScheduleModalOpen(true)}
-                className="w-full flex items-center justify-between p-2.5 rounded-xl bg-[#28292a] hover:bg-[#323436] text-xs transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-2 text-left">
-                  <Icon name="clock" className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <div>
-                    <span className="block text-[#e3e3e3] font-medium">Horario y API Key</span>
-                    <span className="block font-mono text-[11px] text-[#9aa0a6]">{countdownText}</span>
-                  </div>
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-400/20 to-sky-500/20 border border-emerald-400/30 flex items-center justify-center">
+                  <Icon name="sparkles" className="w-4 h-4 text-emerald-400" />
                 </div>
-                <Icon name="settings" className="w-4 h-4 text-[#9aa0a6]" />
-              </button>
-            </div>
-          </aside>
-
-          {/* CONTENEDOR DERECHO PRINCIPAL */}
-          <div className="flex-1 flex flex-col min-w-0">
-            <header className="sticky top-0 z-30 bg-[#131314]/90 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setSidebarOpen((prev) => !prev)}
-                  className="p-2 rounded-full hover:bg-white/10 text-[#c4c7c5] hover:text-white transition-colors cursor-pointer"
-                  title="Mostrar/ocultar panel lateral"
-                >
-                  <Icon name="panel-left" className="w-5 h-5" />
-                </button>
                 <div>
-                  <h1 className="text-base sm:text-lg font-medium text-white tracking-tight">
-                    FX Alpha Terminal
-                  </h1>
-                  <p className="text-xs text-[#9aa0a6] hidden sm:block">
-                    GBP/JPY • GBP/AUD • AUD/JPY • AUD/CHF + Calendario USA (USD)
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="hidden md:flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1e1f20] border border-white/10 text-xs">
-                  <Icon name="globe" className="w-3.5 h-3.5 text-emerald-400 mr-1" />
-                  {['Sídney', 'Tokio', 'Londres', 'Nueva York'].map((sess) => {
-                    const isActive = activeSessions.includes(sess);
-                    const isSelected = selectedSessionInspect === sess;
-                    return (
-                      <button
-                        key={sess}
-                        onClick={() => setSelectedSessionInspect(isSelected ? null : sess)}
-                        className={`px-2 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer ${
-                          isSelected
-                            ? 'bg-emerald-500 text-[#090d16] font-semibold'
-                            : isActive
-                            ? 'text-emerald-300 bg-emerald-500/10'
-                            : 'text-[#9aa0a6] hover:text-white'
-                        }`}
-                      >
-                        {sess}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  onClick={() => setIsScheduleModalOpen(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1e1f20] hover:bg-[#2c2d30] border border-white/10 text-xs text-[#e3e3e3] transition-colors cursor-pointer"
-                >
-                  <Icon name="clock" className="w-3.5 h-3.5 text-amber-400" />
-                  <span className="font-mono">{scheduleConfig.time}</span>
-                </button>
-              </div>
-            </header>
-
-            {generationStatus && (
-              <div className="bg-emerald-500/10 border-b border-emerald-500/20 px-4 py-2 text-center text-xs text-emerald-300 flex items-center justify-center gap-2">
-                <Icon name="sparkles" className="w-4 h-4" />
-                <span>{generationStatus}</span>
-              </div>
-            )}
-
-            {selectedSessionInspect && SESSION_META[selectedSessionInspect] && (
-              <div className="bg-[#004a77]/25 border-b border-sky-400/20 px-4 py-2.5">
-                <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 text-[#c2e7ff]">
-                    <Icon name="zap" className="w-4 h-4 text-sky-300 shrink-0" />
-                    <span>
-                      <strong>Sesión {selectedSessionInspect}</strong> ({SESSION_META[selectedSessionInspect].hours}):{' '}
-                      {SESSION_META[selectedSessionInspect].desc}
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-sm sm:text-base tracking-tight text-white">
+                      FX Alpha Terminal
+                    </span>
+                    <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                      Espacio Gráfico Ampliado
                     </span>
                   </div>
-                  <button
-                    onClick={() => setSelectedSessionInspect(null)}
-                    className="text-sky-300 hover:text-white underline text-[11px] cursor-pointer"
-                  >
-                    Cerrar
-                  </button>
                 </div>
               </div>
-            )}
-
-            <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-7 pb-28">
-              {activeTab === 'dashboard' ? (
-                <div className="space-y-8">
-                  <div className="flex items-start gap-3.5">
-                    <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-500 to-cyan-400 flex items-center justify-center text-[#090d16] shrink-0 mt-0.5">
-                      <Icon name="sparkles" className="w-4 h-4" />
-                    </div>
-
-                    <div className="flex-1 space-y-8 min-w-0">
-                      {/* 1. PRIMERO: CALENDARIO ECONÓMICO CON USA (USD) */}
-                      <section className="bg-[#1e1f20] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex items-center gap-2.5">
-                            <Icon name="calendar" className="w-5 h-5 text-rose-400" />
-                            <div>
-                              <h2 className="text-base font-medium text-white">
-                                Calendario Económico Global (Incluye USA / USD)
-                              </h2>
-                              <p className="text-xs text-[#9aa0a6]">
-                                Eventos macroeconómicos de EE. UU., GBP, JPY, AUD y CHF
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <div className="relative">
-                              <Icon
-                                name="search"
-                                className="w-3.5 h-3.5 text-[#9aa0a6] absolute left-3 top-1/2 -translate-y-1/2"
-                              />
-                              <input
-                                type="text"
-                                placeholder="Buscar NFP, IPC, Fed..."
-                                value={calendarSearch}
-                                onChange={(e) => setCalendarSearch(e.target.value)}
-                                className="bg-[#131314] border border-white/10 rounded-full pl-8 pr-3.5 py-1.5 text-xs text-white placeholder:text-[#9aa0a6] focus:outline-none focus:border-emerald-400/50"
-                              />
-                            </div>
-
-                            <button
-                              onClick={() =>
-                                setCalendarImpactFilter(calendarImpactFilter === 'ALL' ? 'Alto' : 'ALL')
-                              }
-                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
-                                calendarImpactFilter === 'Alto'
-                                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                                  : 'bg-[#131314] text-[#c4c7c5] border-white/10 hover:text-white'
-                              }`}
-                            >
-                              <Icon name="flame" className="w-3.5 h-3.5 text-rose-400" />
-                              <span>{calendarImpactFilter === 'Alto' ? 'Solo Alto Impacto' : 'Todos'}</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {[
-                            { id: 'ALL', label: 'Todas' },
-                            { id: 'USD', label: '🇺🇸 USD (USA)' },
-                            { id: 'GBP', label: '🇬🇧 GBP' },
-                            { id: 'JPY', label: '🇯🇵 JPY' },
-                            { id: 'AUD', label: '🇦🇺 AUD' },
-                            { id: 'CHF', label: '🇨🇭 CHF' }
-                          ].map((curr) => (
-                            <button
-                              key={curr.id}
-                              onClick={() => setCalendarCurrencyFilter(curr.id)}
-                              className={`px-3 py-1 rounded-full text-xs font-mono font-medium transition-colors cursor-pointer ${
-                                calendarCurrencyFilter === curr.id
-                                  ? 'bg-[#004a77] text-[#c2e7ff] border border-sky-400/30'
-                                  : 'bg-[#131314] text-[#c4c7c5] hover:bg-white/5 border border-white/5'
-                              }`}
-                            >
-                              {curr.label}
-                            </button>
-                          ))}
-                        </div>
-
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-left border-collapse">
-                            <thead>
-                              <tr className="border-b border-white/10 text-[11px] uppercase tracking-wider text-[#9aa0a6]">
-                                <th className="py-2.5 px-3">Hora</th>
-                                <th className="py-2.5 px-3">Divisa</th>
-                                <th className="py-2.5 px-3">Impacto</th>
-                                <th className="py-2.5 px-3">Evento</th>
-                                <th className="py-2.5 px-3 text-right">Previsión</th>
-                                <th className="py-2.5 px-3 text-right">Anterior</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-white/5 text-xs sm:text-sm">
-                              {filteredCalendar.length === 0 ? (
-                                <tr>
-                                  <td colSpan={6} className="py-6 text-center text-[#9aa0a6]">
-                                    Sin eventos para este filtro.
-                                  </td>
-                                </tr>
-                              ) : (
-                                filteredCalendar.map((ev) => (
-                                  <tr
-                                    key={ev.id}
-                                    className={`hover:bg-white/5 transition-colors ${
-                                      ev.currency === 'USD' ? 'bg-sky-500/5' : ''
-                                    }`}
-                                  >
-                                    <td className="py-3 px-3 font-mono text-[#c4c7c5]">{ev.time}</td>
-                                    <td className="py-3 px-3">
-                                      <span
-                                        className={`px-2.5 py-0.5 rounded-full font-mono font-semibold text-xs ${
-                                          ev.currency === 'USD'
-                                            ? 'bg-sky-500/20 text-sky-200 border border-sky-400/30'
-                                            : 'bg-[#131314] text-white'
-                                        }`}
-                                      >
-                                        {ev.currency === 'USD' ? 'USD • USA' : ev.currency}
-                                      </span>
-                                    </td>
-                                    <td className="py-3 px-3">
-                                      <span
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
-                                          ev.impact === 'Alto'
-                                            ? 'bg-rose-500/15 text-rose-300'
-                                            : 'bg-amber-500/15 text-amber-300'
-                                        }`}
-                                      >
-                                        <Icon name="shield-alert" className="w-3 h-3" />
-                                        {ev.impact}
-                                      </span>
-                                    </td>
-                                    <td className="py-3 px-3 text-[#e3e3e3]">{ev.event}</td>
-                                    <td className="py-3 px-3 font-mono text-right text-emerald-400">
-                                      {ev.forecast}
-                                    </td>
-                                    <td className="py-3 px-3 font-mono text-right text-[#9aa0a6]">
-                                      {ev.previous}
-                                    </td>
-                                  </tr>
-                                ))
-                              )}
-                            </tbody>
-                          </table>
-                        </div>
-                      </section>
-
-                      {/* 2. DESPUÉS: INFORME EJECUTIVO + VOLUMEN DE CADA PAR */}
-                      <div className="bg-[#1e1f20] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-medium">
-                            <Icon name="sparkles" className="w-3.5 h-3.5" />
-                            Informe • {briefing.riskSentiment}
-                          </span>
-                          <span className="text-xs text-[#9aa0a6]">{briefing.timestamp}</span>
-                        </div>
-
-                        <p className="text-sm sm:text-[15px] text-[#e3e3e3] leading-7">
-                          {briefing.executiveSummary}
-                        </p>
-
-                        <div className="pt-3 border-t border-white/10">
-                          <div className="flex items-center justify-between mb-2.5">
-                            <span className="text-xs font-medium text-[#c4c7c5] flex items-center gap-1.5">
-                              <Icon name="bar-chart-3" className="w-3.5 h-3.5 text-emerald-400" />
-                              Volumen por Par (clic para resaltar)
-                            </span>
-                            {highlightedCurrency && (
-                              <button
-                                onClick={() => setHighlightedCurrency(null)}
-                                className="text-xs text-amber-300 hover:underline cursor-pointer"
-                              >
-                                Quitar filtro ({highlightedCurrency})
-                              </button>
-                            )}
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                            {pairVolumeEntries.map((item) => {
-                              const primaryCurr = item.currencies[0];
-                              const isSelected = highlightedCurrency === primaryCurr;
-                              return (
-                                <button
-                                  key={item.id}
-                                  onClick={() => setHighlightedCurrency(isSelected ? null : primaryCurr)}
-                                  className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
-                                    isSelected
-                                      ? 'bg-[#004a77]/45 border-sky-400/50'
-                                      : 'bg-[#131314] border-white/10 hover:border-white/25'
-                                  }`}
-                                >
-                                  <div className="flex items-center justify-between text-xs mb-1">
-                                    <span className="font-mono font-bold text-white">{item.label}</span>
-                                    <span className="font-mono text-emerald-300">
-                                      {item.volumeLabel} ({item.score}%)
-                                    </span>
-                                  </div>
-                                  <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden mb-1.5">
-                                    <div
-                                      className={`h-full rounded-full ${
-                                        item.score >= 75
-                                          ? 'bg-emerald-400'
-                                          : item.score >= 55
-                                          ? 'bg-sky-400'
-                                          : 'bg-amber-400'
-                                      }`}
-                                      style={{ width: `${item.score}%` }}
-                                    />
-                                  </div>
-                                  <span className="block text-[11px] text-[#9aa0a6] truncate">
-                                    {item.sessionNote}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* 3. TARJETAS DE PROYECCIÓN DE LOS 4 PARES */}
-                      <div className="space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h2 className="text-sm font-medium uppercase tracking-wider text-[#9aa0a6] flex items-center gap-2">
-                            <Icon name="layers" className="w-4 h-4 text-emerald-400" />
-                            <span>Proyecciones por Par • GBP/JPY • GBP/AUD • AUD/JPY • AUD/CHF</span>
-                          </h2>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          {PAIRS_CONFIG.map((pairObj) => {
-                            const data = briefing.pairs[pairObj.id];
-                            if (!data) return null;
-
-                            const isHighlightedByCurrency =
-                              !highlightedCurrency ||
-                              highlightedCurrency === 'USD' ||
-                              pairObj.currencies.includes(highlightedCurrency);
-                            const isHighlightedBySession =
-                              !selectedSessionInspect || pairObj.peakSessions.includes(selectedSessionInspect);
-                            const isDimmed = !isHighlightedByCurrency || !isHighlightedBySession;
-
-                            return (
-                              <div
-                                key={pairObj.id}
-                                className={`bg-[#1e1f20] border rounded-3xl p-5 transition-all flex flex-col justify-between ${
-                                  isDimmed
-                                    ? 'border-white/5 opacity-40'
-                                    : 'border-white/10 hover:border-emerald-400/40'
-                                }`}
-                              >
-                                <div className="space-y-3">
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div>
-                                      <div className="flex items-center gap-2">
-                                        <h3 className="text-lg font-mono font-bold text-white">{pairObj.label}</h3>
-                                        {getBiasBadge(data.bias)}
-                                      </div>
-                                      <p className="text-xs text-[#9aa0a6] mt-0.5">{pairObj.baseName}</p>
-                                    </div>
-                                    <div className="text-right">
-                                      <span className="text-[11px] text-[#9aa0a6] block">Confianza</span>
-                                      <span className="text-base font-mono font-bold text-white">
-                                        {data.confidence}%
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  <div className="bg-[#131314] border border-white/5 rounded-2xl p-3 text-xs text-[#e3e3e3] leading-relaxed">
-                                    <span className="text-emerald-400 font-semibold block mb-1">
-                                      Macro &amp; Bancos Centrales
-                                    </span>
-                                    {data.macroDrivers}
-                                  </div>
-
-                                  <div className="bg-[#131314] border border-white/5 rounded-2xl p-3 text-xs text-[#c4c7c5] leading-relaxed">
-                                    <span className="text-sky-400 font-semibold block mb-1">
-                                      TradingView, ForexFactory &amp; Investing
-                                    </span>
-                                    {data.platformConsensus}
-                                  </div>
-
-                                  <p className="text-xs sm:text-sm text-[#e3e3e3] leading-relaxed">
-                                    <strong className="text-white">Proyección:</strong> {data.projection}
-                                  </p>
-                                </div>
-
-                                <div className="mt-4 pt-3 border-t border-white/10 space-y-3">
-                                  <div className="flex items-start gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/20 rounded-2xl px-3 py-2">
-                                    <Icon name="alert-triangle" className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
-                                    <span>
-                                      <strong>24h:</strong> {data.next24hAlert}
-                                    </span>
-                                  </div>
-
-                                  <div className="flex items-center justify-between gap-2">
-                                    <button
-                                      onClick={() => {
-                                        setModalTab('macro');
-                                        setSelectedPairDetail({ ...pairObj, ...data });
-                                      }}
-                                      className="text-xs text-[#c4c7c5] hover:text-white underline underline-offset-4 cursor-pointer"
-                                    >
-                                      Ver detalle
-                                    </button>
-
-                                    <button
-                                      onClick={() => {
-                                        setChartPair(pairObj.tvSymbol);
-                                        setNewTrade((prev) => ({
-                                          ...prev,
-                                          pair: pairObj.label,
-                                          direction: data.bias.toLowerCase().includes('bajista') ? 'Venta' : 'Compra'
-                                        }));
-                                        setActiveTab('practice');
-                                      }}
-                                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2b2c2f] hover:bg-[#383a3e] text-emerald-300 text-xs font-medium border border-white/10 transition-colors cursor-pointer"
-                                    >
-                                      <span>Gráfico + Brushes</span>
-                                      <Icon name="external-link" className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                /* PESTAÑA DE LABORATORIO DE PRÁCTICA */
-                <div className="space-y-6">
-                  <div className="bg-[#1e1f20] border border-white/10 rounded-3xl p-4 flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs text-[#9aa0a6] mr-1">Par:</span>
-                      {PAIRS_CONFIG.map((p) => (
-                        <button
-                          key={p.id}
-                          onClick={() => {
-                            setChartPair(p.tvSymbol);
-                            setNewTrade((prev) => ({ ...prev, pair: p.label }));
-                            setRiskCalc((prev) => ({ ...prev, pair: p.id }));
-                          }}
-                          className={`px-3.5 py-1.5 rounded-full text-xs font-mono font-semibold transition-colors cursor-pointer ${
-                            chartPair === p.tvSymbol
-                              ? 'bg-[#004a77] text-[#c2e7ff] border border-sky-400/30'
-                              : 'bg-[#131314] text-[#c4c7c5] hover:bg-white/5'
-                          }`}
-                        >
-                          {p.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs text-[#9aa0a6] mr-1">Temporalidad:</span>
-                      {[
-                        { label: '15m', val: '15' },
-                        { label: '1H', val: '60' },
-                        { label: '4H', val: '240' },
-                        { label: '1D', val: 'D' }
-                      ].map((tf) => (
-                        <button
-                          key={tf.val}
-                          onClick={() => setChartInterval(tf.val)}
-                          className={`px-3 py-1 rounded-full text-xs font-mono transition-colors cursor-pointer ${
-                            chartInterval === tf.val
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
-                              : 'bg-[#131314] text-[#9aa0a6] hover:text-white'
-                          }`}
-                        >
-                          {tf.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    <div className="lg:col-span-2 space-y-4">
-                      {PAIRS_CONFIG.map((p) => (
-                        <TradingViewChartWidget
-                          key={p.tvSymbol}
-                          symbol={p.tvSymbol}
-                          interval={chartInterval}
-                          isActive={chartPair === p.tvSymbol}
-                        />
-                      ))}
-                    </div>
-
-                    <div className="space-y-5">
-                      <form
-                        onSubmit={handleAddJournalEntry}
-                        className="bg-[#1e1f20] border border-white/10 rounded-3xl p-5 space-y-3"
-                      >
-                        <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-                          <h3 className="text-sm font-medium text-white flex items-center gap-2">
-                            <Icon name="plus" className="w-4 h-4 text-emerald-400" />
-                            <span>Guardar Setup en Bitácora</span>
-                          </h3>
-                          <span className="text-xs font-mono text-[#9aa0a6]">{newTrade.pair}</span>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2.5">
-                          <div>
-                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Par</label>
-                            <select
-                              value={newTrade.pair}
-                              onChange={(e) => setNewTrade({ ...newTrade, pair: e.target.value })}
-                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white"
-                            >
-                              {PAIRS_CONFIG.map((p) => (
-                                <option key={p.id} value={p.label}>
-                                  {p.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div>
-                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Dirección</label>
-                            <select
-                              value={newTrade.direction}
-                              onChange={(e) => setNewTrade({ ...newTrade, direction: e.target.value })}
-                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white"
-                            >
-                              <option value="Compra">Compra (Long)</option>
-                              <option value="Venta">Venta (Short)</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-2">
-                          <div>
-                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Entrada</label>
-                            <input
-                              type="text"
-                              required
-                              placeholder="194.50"
-                              value={newTrade.entry}
-                              onChange={(e) => setNewTrade({ ...newTrade, entry: e.target.value })}
-                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Stop Loss</label>
-                            <input
-                              type="text"
-                              placeholder="194.10"
-                              value={newTrade.sl}
-                              onChange={(e) => setNewTrade({ ...newTrade, sl: e.target.value })}
-                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Take Profit</label>
-                            <input
-                              type="text"
-                              placeholder="195.30"
-                              value={newTrade.tp}
-                              onChange={(e) => setNewTrade({ ...newTrade, tp: e.target.value })}
-                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] text-[#9aa0a6] mb-1">Estado</label>
-                          <select
-                            value={newTrade.result}
-                            onChange={(e) => setNewTrade({ ...newTrade, result: e.target.value })}
-                            className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white"
-                          >
-                            <option value="Pendiente">Pendiente</option>
-                            <option value="Ganada">Ganada</option>
-                            <option value="Perdida">Perdida</option>
-                            <option value="Breakeven">Breakeven</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] text-[#9aa0a6] mb-1">Notas</label>
-                          <textarea
-                            rows={2}
-                            placeholder="Zona marcada con Brush..."
-                            value={newTrade.notes}
-                            onChange={(e) => setNewTrade({ ...newTrade, notes: e.target.value })}
-                            className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white"
-                          />
-                        </div>
-
-                        <button
-                          type="submit"
-                          className="w-full py-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#090d16] text-xs font-bold transition-colors cursor-pointer"
-                        >
-                          Registrar Operación
-                        </button>
-                      </form>
-
-                      <div className="bg-[#1e1f20] border border-white/10 rounded-3xl p-5 space-y-3">
-                        <div className="flex items-center gap-2 border-b border-white/10 pb-2">
-                          <Icon name="calculator" className="w-4 h-4 text-sky-400" />
-                          <h3 className="text-sm font-medium text-white">Calculadora de Lotaje</h3>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2.5">
-                          <div>
-                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Balance ($)</label>
-                            <input
-                              type="number"
-                              value={riskCalc.balance}
-                              onChange={(e) => setRiskCalc({ ...riskCalc, balance: e.target.value })}
-                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Riesgo (%)</label>
-                            <input
-                              type="number"
-                              step="0.25"
-                              value={riskCalc.riskPercent}
-                              onChange={(e) => setRiskCalc({ ...riskCalc, riskPercent: e.target.value })}
-                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Stop Loss (Pips)</label>
-                            <input
-                              type="number"
-                              value={riskCalc.stopLossPips}
-                              onChange={(e) => setRiskCalc({ ...riskCalc, stopLossPips: e.target.value })}
-                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] text-[#9aa0a6] mb-1">Par</label>
-                            <select
-                              value={riskCalc.pair}
-                              onChange={(e) => setRiskCalc({ ...riskCalc, pair: e.target.value })}
-                              className="w-full bg-[#131314] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white"
-                            >
-                              {PAIRS_CONFIG.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-
-                        <div className="bg-[#131314] border border-white/10 rounded-2xl p-3 flex items-center justify-between">
-                          <div>
-                            <span className="text-[11px] text-[#9aa0a6] block">Riesgo</span>
-                            <span className="text-sm font-mono font-bold text-rose-400">
-                              ${calculatedLotSize.riskMoney}
-                            </span>
-                          </div>
-                          <div className="text-right">
-                            <span className="text-[11px] text-[#9aa0a6] block">Lotaje</span>
-                            <span className="text-base font-mono font-bold text-emerald-400">
-                              {calculatedLotSize.lots} Lotes
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* BITÁCORA */}
-                  <section className="bg-[#1e1f20] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <Icon name="award" className="w-5 h-5 text-emerald-400" />
-                        <h3 className="text-base font-medium text-white">Bitácora de Práctica</h3>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Icon name="filter" className="w-3.5 h-3.5 text-[#9aa0a6]" />
-                        <select
-                          value={journalPairFilter}
-                          onChange={(e) => setJournalPairFilter(e.target.value)}
-                          className="bg-[#131314] border border-white/10 rounded-full px-3 py-1 text-xs text-[#e3e3e3]"
-                        >
-                          <option value="ALL">Todos los pares</option>
-                          {PAIRS_CONFIG.map((p) => (
-                            <option key={p.id} value={p.label}>
-                              {p.label}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          value={journalResultFilter}
-                          onChange={(e) => setJournalResultFilter(e.target.value)}
-                          className="bg-[#131314] border border-white/10 rounded-full px-3 py-1 text-xs text-[#e3e3e3]"
-                        >
-                          <option value="ALL">Todos los estados</option>
-                          <option value="Pendiente">Pendiente</option>
-                          <option value="Ganada">Ganada</option>
-                          <option value="Perdida">Perdida</option>
-                          <option value="Breakeven">Breakeven</option>
-                        </select>
-                        <span className="px-3 py-1 rounded-full bg-[#131314] text-xs font-mono text-emerald-300">
-                          Efectividad: <strong>{journalStats.winRate}%</strong>
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="border-b border-white/10 text-[11px] uppercase tracking-wider text-[#9aa0a6]">
-                            <th className="py-2.5 px-3">Fecha</th>
-                            <th className="py-2.5 px-3">Par</th>
-                            <th className="py-2.5 px-3">Dirección</th>
-                            <th className="py-2.5 px-3">E / SL / TP</th>
-                            <th className="py-2.5 px-3">Notas</th>
-                            <th className="py-2.5 px-3">Resultado</th>
-                            <th className="py-2.5 px-3 text-right">Acción</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-white/5 text-xs sm:text-sm">
-                          {filteredJournalEntries.map((item) => (
-                            <tr key={item.id} className="hover:bg-white/5">
-                              <td className="py-3 px-3 text-xs text-[#9aa0a6]">{item.date}</td>
-                              <td className="py-3 px-3 font-mono font-bold text-white">{item.pair}</td>
-                              <td className="py-3 px-3">
-                                <span
-                                  className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                                    item.direction === 'Compra'
-                                      ? 'bg-emerald-500/15 text-emerald-300'
-                                      : 'bg-rose-500/15 text-rose-300'
-                                  }`}
-                                >
-                                  {item.direction}
-                                </span>
-                              </td>
-                              <td className="py-3 px-3 font-mono text-xs text-[#c4c7c5]">
-                                {item.entry} / {item.sl || '-'} / {item.tp || '-'}
-                              </td>
-                              <td className="py-3 px-3 text-xs text-[#c4c7c5] max-w-xs truncate">{item.notes}</td>
-                              <td className="py-3 px-3">
-                                <select
-                                  value={item.result}
-                                  onChange={(e) => handleUpdateTradeResult(item.id, e.target.value)}
-                                  className="bg-[#131314] border border-white/10 rounded-xl px-2 py-1 text-xs text-white"
-                                >
-                                  <option value="Pendiente">Pendiente</option>
-                                  <option value="Ganada">Ganada</option>
-                                  <option value="Perdida">Perdida</option>
-                                  <option value="Breakeven">Breakeven</option>
-                                </select>
-                              </td>
-                              <td className="py-3 px-3 text-right">
-                                <button
-                                  onClick={() => handleDeleteTrade(item.id)}
-                                  className="text-[#9aa0a6] hover:text-rose-400 p-1 cursor-pointer"
-                                >
-                                  <Icon name="trash-2" className="w-4 h-4" />
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </section>
-                </div>
-              )}
-            </main>
-
-            {/* COMPOSER INFERIOR */}
-            <div className="sticky bottom-0 z-20 bg-gradient-to-t from-[#131314] via-[#131314]/95 to-transparent pt-3 pb-4 px-4 sm:px-6">
-              <form
-                onSubmit={handleQuickPromptSubmit}
-                className="max-w-3xl mx-auto flex items-center gap-2 bg-[#1e1f20] border border-white/10 focus-within:border-emerald-400/50 rounded-full px-4 py-2 shadow-2xl"
-              >
-                <Icon name="sparkles" className="w-4 h-4 text-emerald-400 shrink-0" />
-                <input
-                  type="text"
-                  value={quickPromptInput}
-                  onChange={(e) => setQuickPromptInput(e.target.value)}
-                  placeholder="Filtrar noticias de USA (USD), abrir gráfico con brushes o configurar horario/API..."
-                  className="flex-1 bg-transparent text-xs sm:text-sm text-[#e3e3e3] placeholder:text-[#9aa0a6] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="p-2 rounded-full bg-[#2b2c2f] hover:bg-emerald-500 hover:text-[#090d16] text-[#e3e3e3] transition-colors cursor-pointer"
-                  title="Ejecutar comando"
-                >
-                  <Icon name="send" className="w-3.5 h-3.5" />
-                </button>
-              </form>
             </div>
-          </div>
 
-          {/* MODAL DE PROGRAMACIÓN LUN–VIE + API KEY */}
-          {isScheduleModalOpen && (
-            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-              <div className="bg-[#1e1f20] border border-white/10 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
-                <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                  <div className="flex items-center gap-2">
-                    <Icon name="sliders" className="w-5 h-5 text-emerald-400" />
-                    <h3 className="text-base font-medium text-white">Programación Lun–Vie y Conexión</h3>
-                  </div>
-                  <button
-                    onClick={() => setIsScheduleModalOpen(false)}
-                    className="text-[#9aa0a6] hover:text-white cursor-pointer"
-                  >
-                    <Icon name="x-circle" className="w-5 h-5" />
-                  </button>
-                </div>
-
-                <div className="space-y-4 text-sm">
-                  <div className="flex items-center justify-between bg-[#131314] p-3.5 rounded-2xl border border-white/10">
-                    <div>
-                      <span className="font-medium text-white block">Activar Informe Automático</span>
-                      <span className="text-xs text-[#9aa0a6]">Solo de Lunes a Viernes</span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={scheduleConfig.enabled}
-                      onChange={(e) => setScheduleConfig({ ...scheduleConfig, enabled: e.target.checked })}
-                      className="w-5 h-5 accent-emerald-400 cursor-pointer"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-[#9aa0a6] mb-1.5">Hora Exacta (HH:MM)</label>
-                    <input
-                      type="time"
-                      value={scheduleConfig.time}
-                      onChange={(e) => setScheduleConfig({ ...scheduleConfig, time: e.target.value })}
-                      className="w-full bg-[#131314] border border-white/10 rounded-2xl px-3.5 py-2.5 text-base font-mono text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-[#9aa0a6] mb-1.5">Zona Horaria</label>
-                    <select
-                      value={scheduleConfig.timezone}
-                      onChange={(e) => setScheduleConfig({ ...scheduleConfig, timezone: e.target.value })}
-                      className="w-full bg-[#131314] border border-white/10 rounded-2xl px-3.5 py-2.5 text-sm text-white"
-                    >
-                      {TIMEZONES.map((tz) => (
-                        <option key={tz.value} value={tz.value}>
-                          {tz.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-[#9aa0a6] mb-1.5">
-                      Gemini API Key (Para búsqueda diaria en vivo)
-                    </label>
-                    <input
-                      type="password"
-                      placeholder="AIzaSy..."
-                      value={apiKeyInput}
-                      onChange={(e) => setApiKeyInput(e.target.value)}
-                      className="w-full bg-[#131314] border border-white/10 rounded-2xl px-3.5 py-2 text-xs font-mono text-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex justify-end pt-2">
-                  <button
-                    onClick={() => setIsScheduleModalOpen(false)}
-                    className="px-5 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#090d16] text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    Guardar
-                  </button>
-                </div>
+            {/* Sesiones activas y botón de horario / API key */}
+            <div className="flex items-center gap-2 sm:gap-3">
+              <div className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1e1f22] border border-white/10 text-xs text-slate-300">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span>Sesiones:</span>
+                <strong className="text-white font-medium">{activeSessions.join(' · ')}</strong>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setIsScheduleModalOpen(true)}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#1e1f22] hover:bg-[#282a2e] border border-white/10 text-xs text-slate-200 transition"
+              >
+                <Icon name="clock" className="w-3.5 h-3.5 text-sky-400" />
+                <span className="hidden sm:inline">Próx. envío:</span>
+                <span className="font-mono text-sky-300">{countdownText || '07:00'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleGenerateMorningBrief(false)}
+                disabled={isGenerating}
+                className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-medium transition disabled:opacity-50"
+              >
+                <Icon name={isGenerating ? 'loader-2' : 'refresh-cw'} className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
+                <span>{isGenerating ? 'Actualizando...' : 'Actualizar Informe'}</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Banner de estado al generar informe */}
+          {generationStatus && (
+            <div className="bg-sky-500/10 border-b border-sky-500/20 px-4 py-2 text-xs text-sky-200 flex items-center justify-center gap-2">
+              <Icon name="info" className="w-4 h-4 text-sky-400" />
+              <span>{generationStatus}</span>
             </div>
           )}
 
-          {/* MODAL DE DETALLE POR PAR */}
-          {selectedPairDetail && (
-            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-              <div className="bg-[#1e1f20] border border-white/10 rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-                <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                  <div className="flex items-center gap-3">
-                    <h3 className="text-xl font-mono font-bold text-white">{selectedPairDetail.label}</h3>
-                    {getBiasBadge(selectedPairDetail.bias)}
-                    <span className="text-xs font-mono text-[#9aa0a6]">
-                      Confianza: {selectedPairDetail.confidence}%
+          {/* ====================================================================
+              CUERPO PRINCIPAL: SIDEBAR + ÁREA DE TRABAJO
+          ==================================================================== */}
+          <div className="flex-1 flex min-h-0">
+            {/* Sidebar */}
+            {sidebarOpen && (
+              <aside className="w-64 shrink-0 bg-[#18191c] border-r border-white/10 flex flex-col justify-between p-3">
+                <div className="space-y-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('dashboard');
+                      handleGenerateMorningBrief(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full bg-[#24262b] hover:bg-[#2e3138] text-sm font-medium text-white border border-white/10 transition"
+                  >
+                    <Icon name="plus" className="w-4 h-4 text-emerald-400" />
+                    <span>Nuevo Informe Diario</span>
+                  </button>
+
+                  <nav className="space-y-1">
+                    {navItems.map((item) => {
+                      const active = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setActiveTab(item.id)}
+                          className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition ${
+                            active
+                              ? 'bg-[#282a30] text-white font-medium border border-white/10'
+                              : 'text-slate-400 hover:text-slate-200 hover:bg-[#1f2024]'
+                          }`}
+                        >
+                          <Icon name={item.icon} className={`w-4 h-4 ${active ? 'text-emerald-400' : 'text-slate-400'}`} />
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </nav>
+
+                  {/* Acceso rápido a los 4 pares */}
+                  <div className="pt-3 border-t border-white/10">
+                    <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                      Pares Monitoreados
+                    </p>
+                    <div className="space-y-1">
+                      {PAIRS_CONFIG.map((pair) => {
+                        const pairInfo = briefing.pairs[pair.id];
+                        const badge = getBiasBadge(pairInfo?.bias);
+                        return (
+                          <button
+                            key={pair.id}
+                            type="button"
+                            onClick={() => {
+                              setChartPair(pair.tvSymbol);
+                              setActiveTab('charts');
+                            }}
+                            className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs hover:bg-[#1f2024] transition text-left"
+                          >
+                            <div>
+                              <div className="font-mono font-semibold text-slate-200">{pair.label}</div>
+                              <div className="text-[11px] text-slate-500">
+                                Vol: {briefing.pairVolume?.[pair.id]?.volumeLabel || 'Alto'}
+                              </div>
+                            </div>
+                            <span className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${badge.cls}`}>
+                              {badge.text}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Pie de sidebar: Configuración de Horario y API Key */}
+                <div className="pt-3 border-t border-white/10 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsScheduleModalOpen(true)}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs text-slate-300 hover:bg-[#1f2024] transition"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Icon name="key-round" className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Horario y API Key</span>
                     </span>
+                    <span className="text-[11px] text-slate-500">
+                      {apiKeyInput.trim() ? 'Lista' : 'Opcional'}
+                    </span>
+                  </button>
+                  <p className="px-3 text-[11px] text-slate-500 leading-relaxed">
+                    Actualización automática Lun–Vie a las <span className="font-mono text-slate-400">{scheduleConfig.time}</span>.
+                  </p>
+                </div>
+              </aside>
+            )}
+
+            {/* Contenido principal */}
+            <main className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 lg:p-8">
+              <div className="max-w-7xl mx-auto space-y-6">
+                {/* ================================================================
+                    1. CALENDARIO MACROECONÓMICO (PRIMERO)
+                ================================================================ */}
+                {activeTab === 'calendar' && (
+                  <div className="bg-[#1e1f22] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h1 className="text-lg sm:text-2xl font-semibold text-white">Calendario Macroeconómico</h1>
+                        <p className="text-xs text-slate-400">
+                          Eventos macroeconómicos relevantes para USD, GBP, JPY, AUD y CHF.
+                        </p>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={calendarSearch}
+                        onChange={(e) => setCalendarSearch(e.target.value)}
+                        placeholder="Buscar evento o divisa..."
+                        className="px-3.5 py-2 rounded-xl bg-[#141518] border border-white/10 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400/50"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {['ALL', 'USD', 'GBP', 'JPY', 'AUD', 'CHF'].map((cur) => (
+                        <button
+                          key={cur}
+                          type="button"
+                          onClick={() => setCalendarCurrencyFilter(cur)}
+                          className={`px-3 py-1 rounded-full text-xs font-mono transition ${
+                            calendarCurrencyFilter === cur
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                              : 'bg-[#141518] text-slate-400 border border-white/10 hover:text-white'
+                          }`}
+                        >
+                          {cur === 'ALL' ? 'Todas' : cur}
+                        </button>
+                      ))}
+
+                      <span className="text-slate-600">|</span>
+
+                      {['ALL', 'Alto', 'Medio'].map((imp) => (
+                        <button
+                          key={imp}
+                          type="button"
+                          onClick={() => setCalendarImpactFilter(imp)}
+                          className={`px-3 py-1 rounded-full text-xs transition ${
+                            calendarImpactFilter === imp
+                              ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40'
+                              : 'bg-[#141518] text-slate-400 border border-white/10 hover:text-white'
+                          }`}
+                        >
+                          {imp === 'ALL' ? 'Todo impacto' : `Impacto ${imp}`}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                          <tr className="border-b border-white/10 text-slate-400 text-xs">
+                            <th className="py-3 px-3">Hora</th>
+                            <th className="py-3 px-3">Divisa</th>
+                            <th className="py-3 px-3">Impacto</th>
+                            <th className="py-3 px-3">Evento</th>
+                            <th className="py-3 px-3">Pronóstico</th>
+                            <th className="py-3 px-3">Anterior</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/5">
+                          {filteredCalendar.map((ev) => (
+                            <tr key={ev.id} className="hover:bg-[#25272c]/60">
+                              <td className="py-3 px-3 font-mono text-slate-300">{ev.time}</td>
+                              <td className="py-3 px-3 font-mono font-semibold text-white">{ev.currency}</td>
+                              <td className="py-3 px-3">
+                                <span className={`px-2.5 py-0.5 rounded-full border text-xs ${getImpactBadge(ev.impact)}`}>
+                                  {ev.impact}
+                                </span>
+                              </td>
+                              <td className="py-3 px-3 text-slate-200">{ev.event}</td>
+                              <td className="py-3 px-3 font-mono text-emerald-300">{ev.forecast || '—'}</td>
+                              <td className="py-3 px-3 font-mono text-slate-400">{ev.previous || '—'}</td>
+                            </tr>
+                          ))}
+                          {filteredCalendar.length === 0 && (
+                            <tr>
+                              <td colSpan="6" className="py-6 text-center text-slate-400">
+                                No hay eventos que coincidan con los filtros actuales.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* ================================================================
+                    2. INFORME MATUTINO
+                ================================================================ */}
+                {activeTab === 'dashboard' && (
+                  <>
+                    {/* Encabezado del informe */}
+                    <div className="bg-[#1e1f22] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4">
+                      <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div className="space-y-1">
+                          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs font-medium">
+                            <Icon name="sun" className="w-3.5 h-3.5" />
+                            <span>Panorama Institucional Diario · GBP/JPY, GBP/AUD, AUD/JPY, AUD/CHF + USD</span>
+                          </div>
+                          <h2 className="text-xl sm:text-2xl font-semibold text-white pt-1">
+                            Informe Matutino de Divisas y Liquidez
+                          </h2>
+                          <p className="text-xs text-slate-400 capitalize">{briefing.timestamp}</p>
+                        </div>
+
+                        <div className="px-3.5 py-2 rounded-2xl bg-[#141518] border border-white/10 text-xs">
+                          <div className="text-slate-400">Sentimiento Global</div>
+                          <div className="font-semibold text-emerald-300 mt-0.5">{briefing.riskSentiment}</div>
+                        </div>
+                      </div>
+
+                      <p className="text-sm text-slate-300 leading-relaxed">{briefing.executiveSummary}</p>
+
+                      {/* Sesiones de mercado interactivas */}
+                      <div className="pt-2 border-t border-white/10">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                          <span className="text-xs font-medium text-slate-400">
+                            Sesiones Forex (haz clic en una sesión para ver su enfoque):
+                          </span>
+                          {highlightedCurrency && (
+                            <button
+                              type="button"
+                              onClick={() => setHighlightedCurrency(null)}
+                              className="text-xs text-sky-400 hover:underline"
+                            >
+                              Limpiar filtro ({highlightedCurrency})
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          {Object.keys(SESSION_META).map((sessionName) => {
+                            const isOpen = activeSessions.includes(sessionName);
+                            const isSelected = selectedSessionInspect === sessionName;
+                            return (
+                              <button
+                                key={sessionName}
+                                type="button"
+                                onClick={() => setSelectedSessionInspect(isSelected ? null : sessionName)}
+                                className={`p-3 rounded-2xl border text-left transition ${
+                                  isSelected
+                                    ? 'bg-sky-500/15 border-sky-400/40'
+                                    : 'bg-[#141518] border-white/10 hover:border-white/20'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="font-medium text-xs sm:text-sm text-white">{sessionName}</span>
+                                  <span
+                                    className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
+                                      isOpen
+                                        ? 'bg-emerald-500/15 text-emerald-300'
+                                        : 'bg-slate-800 text-slate-400'
+                                    }`}
+                                  >
+                                    {isOpen ? 'Abierta' : 'Cerrada'}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-mono text-slate-400 mt-1">
+                                  {SESSION_META[sessionName].hours}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {selectedSessionInspect && SESSION_META[selectedSessionInspect] && (
+                          <div className="mt-3 p-3.5 rounded-2xl bg-[#141518] border border-sky-500/20 text-xs text-slate-300">
+                            <strong className="text-sky-300">{selectedSessionInspect}:</strong>{' '}
+                            {SESSION_META[selectedSessionInspect].desc}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Tarjetas de los 4 pares */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {PAIRS_CONFIG.map((pair) => {
+                        const info = briefing.pairs[pair.id] || INITIAL_BRIEFING.pairs[pair.id];
+                        const vol = briefing.pairVolume?.[pair.id] || INITIAL_BRIEFING.pairVolume[pair.id];
+                        const badge = getBiasBadge(info.bias);
+                        const isHighlighted =
+                          highlightedCurrency && pair.currencies.includes(highlightedCurrency);
+
+                        return (
+                          <div
+                            key={pair.id}
+                            className={`bg-[#1e1f22] rounded-3xl p-5 border transition flex flex-col justify-between gap-4 ${
+                              isHighlighted
+                                ? 'border-emerald-400/60 ring-1 ring-emerald-400/30'
+                                : 'border-white/10 hover:border-white/20'
+                            }`}
+                          >
+                            <div className="space-y-3">
+                              <div className="flex items-start justify-between gap-3">
+                                <div>
+                                  <div className="flex items-center gap-2">
+                                    <h3 className="text-lg font-mono font-bold text-white">{pair.label}</h3>
+                                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-xs font-medium ${badge.cls}`}>
+                                      <Icon name={badge.icon} className="w-3 h-3" />
+                                      {badge.text}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-slate-400 mt-0.5">{pair.baseName}</p>
+                                </div>
+
+                                <div className="text-right">
+                                  <div className="text-[11px] text-slate-400">Volumen / Liquidez</div>
+                                  <div className="text-xs font-semibold text-sky-300">
+                                    {vol.volumeLabel} ({vol.score}/100)
+                                  </div>
+                                </div>
+                              </div>
+
+                              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                                {info.projection}
+                              </p>
+
+                              <div className="p-3 rounded-2xl bg-[#141518] border border-white/5 text-xs text-slate-300">
+                                <span className="text-slate-400 font-medium">Niveles y gatillo: </span>
+                                {info.keyLevels}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                              <span className="text-[11px] text-slate-400">{vol.sessionNote}</span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedPairDetail(pair);
+                                    setModalTab('macro');
+                                  }}
+                                  className="px-3 py-1.5 rounded-full bg-[#282a30] hover:bg-[#32353d] text-xs font-medium text-slate-200 transition"
+                                >
+                                  Ver Análisis
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setChartPair(pair.tvSymbol);
+                                    setActiveTab('charts');
+                                  }}
+                                  className="px-3 py-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-medium transition"
+                                >
+                                  Abrir Gráfico
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+
+                {/* ================================================================
+                    3. GRÁFICOS TRADINGVIEW (SIN VOLUMEN, SIN BOTONES DE TIMEFRAME)
+                ================================================================ */}
+                {activeTab === 'charts' && (
+                  <div className="space-y-4">
+                    <div className="bg-[#1e1f22] border border-white/10 rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {PAIRS_CONFIG.map((pair) => {
+                          const active = chartPair === pair.tvSymbol;
+                          return (
+                            <button
+                              key={pair.id}
+                              type="button"
+                              onClick={() => setChartPair(pair.tvSymbol)}
+                              className={`px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-mono font-semibold transition ${
+                                active
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                                  : 'bg-[#141518] text-slate-300 border border-white/10 hover:bg-[#25272c]'
+                              }`}
+                            >
+                              {pair.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {PAIRS_CONFIG.map((pair) => (
+                      <TradingViewChartWidget
+                        key={pair.id}
+                        symbol={pair.tvSymbol}
+                        isActive={chartPair === pair.tvSymbol}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {/* Barra rápida de comandos */}
+                <form
+                  onSubmit={handleQuickPromptSubmit}
+                  className="bg-[#1e1f22] border border-white/10 rounded-full p-2 pl-4 flex items-center gap-2"
+                >
+                  <Icon name="terminal" className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <input
+                    type="text"
+                    value={quickPromptInput}
+                    onChange={(e) => setQuickPromptInput(e.target.value)}
+                    placeholder="Escribe un par (GBPJPY, GBPAUD, AUDJPY, AUDCHF), 'gráfico', 'calendario' o presiona Enter para actualizar..."
+                    className="flex-1 bg-transparent text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-medium transition"
+                  >
+                    Ejecutar
+                  </button>
+                </form>
+              </div>
+            </main>
+          </div>
+
+          {/* ====================================================================
+              MODAL DE ANÁLISIS DETALLADO POR PAR
+          ==================================================================== */}
+          {selectedPairDetail && (
+            <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-[#1e1f22] border border-white/10 rounded-3xl max-w-2xl w-full p-6 space-y-4 shadow-2xl">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-xl font-mono font-bold text-white">{selectedPairDetail.label}</h3>
+                    <p className="text-xs text-slate-400">{selectedPairDetail.baseName}</p>
                   </div>
                   <button
+                    type="button"
                     onClick={() => setSelectedPairDetail(null)}
-                    className="text-[#9aa0a6] hover:text-white cursor-pointer"
+                    className="p-2 rounded-full hover:bg-[#2a2c32] text-slate-400 hover:text-white"
                   >
-                    <Icon name="x-circle" className="w-5 h-5" />
+                    <Icon name="x" className="w-5 h-5" />
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex gap-2 border-b border-white/10 pb-3">
                   {[
-                    { id: 'macro', label: 'Macro & Bancos Centrales' },
+                    { id: 'macro', label: 'Drivers Macro' },
                     { id: 'consensus', label: 'Consenso Plataformas' },
-                    { id: 'levels', label: 'Proyección' }
+                    { id: 'projection', label: 'Escenario y Alertas' }
                   ].map((t) => (
                     <button
                       key={t.id}
+                      type="button"
                       onClick={() => setModalTab(t.id)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition ${
                         modalTab === t.id
-                          ? 'bg-[#004a77] text-[#c2e7ff]'
-                          : 'bg-[#131314] text-[#9aa0a6] hover:text-white'
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                          : 'bg-[#141518] text-slate-400 hover:text-white'
                       }`}
                     >
                       {t.label}
@@ -1835,60 +1350,153 @@
                   ))}
                 </div>
 
-                <div className="space-y-4 text-sm">
-                  {modalTab === 'macro' && (
-                    <p className="text-[#e3e3e3] leading-relaxed bg-[#131314] p-4 rounded-2xl border border-white/5">
-                      {selectedPairDetail.macroDrivers}
-                    </p>
-                  )}
-                  {modalTab === 'consensus' && (
-                    <p className="text-[#e3e3e3] leading-relaxed bg-[#131314] p-4 rounded-2xl border border-white/5">
-                      {selectedPairDetail.platformConsensus}
-                    </p>
-                  )}
-                  {modalTab === 'levels' && (
-                    <div className="space-y-3">
-                      <p className="text-[#e3e3e3] leading-relaxed bg-[#131314] p-4 rounded-2xl border border-white/5">
-                        {selectedPairDetail.projection}
-                      </p>
-                      {selectedPairDetail.keyLevels && (
-                        <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-2xl p-3 text-xs text-emerald-200">
-                          <strong>Zonas Clave:</strong> {selectedPairDetail.keyLevels}
+                {(() => {
+                  const pData =
+                    briefing.pairs[selectedPairDetail.id] || INITIAL_BRIEFING.pairs[selectedPairDetail.id];
+                  if (modalTab === 'macro') {
+                    return (
+                      <div className="space-y-3 text-sm text-slate-300 leading-relaxed">
+                        <p>{pData.macroDrivers}</p>
+                        <div className="p-3 rounded-2xl bg-[#141518] border border-white/5 text-xs text-slate-400">
+                          Fuentes consultadas: {(pData.sources || []).join(', ')}
                         </div>
-                      )}
+                      </div>
+                    );
+                  }
+                  if (modalTab === 'consensus') {
+                    return <p className="text-sm text-slate-300 leading-relaxed">{pData.platformConsensus}</p>;
+                  }
+                  return (
+                    <div className="space-y-3 text-sm text-slate-300 leading-relaxed">
+                      <p>{pData.projection}</p>
+                      <div className="p-3 rounded-2xl bg-[#141518] border border-white/5 text-xs">
+                        <strong className="text-amber-300">Próximas 24h:</strong> {pData.next24hAlert}
+                      </div>
                     </div>
-                  )}
+                  );
+                })()}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
-                    <div className="flex flex-wrap gap-1.5">
-                      {(selectedPairDetail.sources || []).map((src) => (
-                        <span
-                          key={src}
-                          className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#131314] text-[#c4c7c5]"
-                        >
-                          {src}
-                        </span>
-                      ))}
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChartPair(selectedPairDetail.tvSymbol);
+                      setSelectedPairDetail(null);
+                      setActiveTab('charts');
+                    }}
+                    className="px-4 py-2 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-medium transition"
+                  >
+                    Ver en Gráfico Grande
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ====================================================================
+              MODAL DE CONFIGURACIÓN: HORARIO AUTOMÁTICO Y API KEY
+          ==================================================================== */}
+          {isScheduleModalOpen && (
+            <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-[#1e1f22] border border-white/10 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-semibold text-white">Horario Automático y API Key</h3>
+                  <button
+                    type="button"
+                    onClick={() => setIsScheduleModalOpen(false)}
+                    className="p-2 rounded-full hover:bg-[#2a2c32] text-slate-400 hover:text-white"
+                  >
+                    <Icon name="x" className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-3 text-xs sm:text-sm">
+                  <label className="flex items-center justify-between p-3 rounded-2xl bg-[#141518] border border-white/10">
+                    <span className="text-slate-200">Actualización automática (Lun–Vie)</span>
+                    <input
+                      type="checkbox"
+                      checked={scheduleConfig.enabled}
+                      onChange={(e) =>
+                        setScheduleConfig((prev) => ({ ...prev, enabled: e.target.checked }))
+                      }
+                      className="w-4 h-4 accent-emerald-500"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">Hora diaria</label>
+                      <input
+                        type="time"
+                        value={scheduleConfig.time}
+                        onChange={(e) =>
+                          setScheduleConfig((prev) => ({
+                            ...prev,
+                            time: e.target.value,
+                            lastTriggeredDate: ''
+                          }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#141518] border border-white/10 text-white font-mono"
+                      />
                     </div>
 
-                    <button
-                      onClick={() => {
-                        setChartPair(selectedPairDetail.tvSymbol);
-                        setNewTrade((prev) => ({
-                          ...prev,
-                          pair: selectedPairDetail.label,
-                          direction: selectedPairDetail.bias.toLowerCase().includes('bajista') ? 'Venta' : 'Compra',
-                          notes: `Setup basado en informe (${selectedPairDetail.bias}).`
-                        }));
-                        setSelectedPairDetail(null);
-                        setActiveTab('practice');
-                      }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#090d16] text-xs font-bold transition-colors cursor-pointer"
-                    >
-                      <Icon name="send" className="w-3.5 h-3.5" />
-                      <span>Ir a Práctica</span>
-                    </button>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">Zona horaria</label>
+                      <select
+                        value={scheduleConfig.timezone}
+                        onChange={(e) =>
+                          setScheduleConfig((prev) => ({ ...prev, timezone: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#141518] border border-white/10 text-white"
+                      >
+                        {TIMEZONES.map((tz) => (
+                          <option key={tz.value} value={tz.value}>
+                            {tz.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
+
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      Gemini API Key (se guarda automáticamente en tu navegador)
+                    </label>
+                    <input
+                      type="password"
+                      value={apiKeyInput}
+                      onChange={(e) => setApiKeyInput(e.target.value)}
+                      placeholder="Pega aquí tu clave AIza..."
+                      className="w-full px-3 py-2 rounded-xl bg-[#141518] border border-white/10 text-white font-mono"
+                    />
+                    <p className="text-[11px] text-slate-400 mt-1.5">
+                      Estado de la clave:{' '}
+                      <span className={apiKeyInput.trim() ? 'text-emerald-300 font-medium' : 'text-amber-300'}>
+                        {apiKeyInput.trim() ? 'Guardada y lista para actualizar a la hora programada' : 'Sin clave ingresada'}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsScheduleModalOpen(false);
+                      handleGenerateMorningBrief(false);
+                    }}
+                    disabled={isGenerating}
+                    className="px-4 py-2 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-400/30 text-xs font-medium transition disabled:opacity-50"
+                  >
+                    Probar Actualización Ahora
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsScheduleModalOpen(false)}
+                    className="px-4 py-2 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-medium transition"
+                  >
+                    Guardar y Cerrar
+                  </button>
                 </div>
               </div>
             </div>
